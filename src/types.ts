@@ -338,6 +338,7 @@ export interface Settings {
   event_map_url: string;
   event_type: "single" | "recurring" | "campaign";
   event_recurring_schedule: string;
+  event_schedule_json: string;
   event_date: string;
   event_end_date: string;
   event_description: string;
@@ -502,6 +503,9 @@ export interface PublicEventPageResponse {
     date: string;
     end_date: string;
     date_label: string;
+    schedule_notices?: string[];
+    content_language?: string;
+    content_languages?: string[];
     timezone: string;
     registration_enabled: boolean;
     ticketing_mode: "inline" | "external" | "customer" | "paid_registration";

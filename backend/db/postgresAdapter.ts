@@ -1117,6 +1117,17 @@ export class PostgresAppDatabase implements AppDatabase {
     return result.rows[0]?.updated_at || null;
   }
 
+  async compareAndSetEventSetting(eventId: string, key: string, expected: string, value: string) {
+    const result = await this.pool.query(
+      'INSERT INTO event_settings (event_id, key, value) ' +
+      "SELECT $1, $2, $4 WHERE $3 = '' OR EXISTS (SELECT 1 FROM event_settings WHERE event_id = $1 AND key = $2) " +
+      'ON CONFLICT (event_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP ' +
+      'WHERE event_settings.value = $3',
+      [eventId, key, expected, value],
+    );
+    return result.rowCount === 1;
+  }
+
   async upsertSettings(entries: Record<string, string>, eventId = DEFAULT_EVENT_ID) {
     const values = Object.entries(entries);
     if (!values.length) return;

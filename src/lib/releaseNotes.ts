@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.42",date:"2026-11-29",title:"Event translations and weekly calendar",features:["Update changed content in all selected languages","Preserve manual translations and review proposed changes","Set weekly sessions with cancellations and rescheduling","Verify dates and share the calendar with the event bot"]},
   {version:"0.11.41",date:"2026-11-28",title:"One-click slip reconciliation",features:["Scan all stored slips automatically","Progress, stop and resume","Only show date and amount exceptions","Confirm selected corrections in bulk"]},
   {version:"0.11.40",date:"2026-11-28",title:"Slip date reconciliation",features:["Verify transfer date before approval","Scan stored slips in batches","Audited historical date corrections","Transfer-date PDF and CSV reports"]},
   {version:"0.11.39",date:"2026-11-27",title:"Registration settings readability",features:["Dark-theme pricing and form contrast","Grouped accommodation, travel and meal questions","Responsive question layout"]},

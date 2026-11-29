@@ -1,50 +1,187 @@
+import { useState } from "react";
 import { EventDescriptionHtmlEditor } from "../../../components/EventDescriptionHtmlEditor";
-import { useState, useEffect, useRef } from "react";
+import { renderEventDescriptionHtml } from "../../../lib/eventDescriptionHtml";
 import type { Settings } from "../../../types";
-import { TRANSLATABLE_EVENT_FIELDS, extractEventContent, parseEventLocalizations, normalizeLocale, eventContentFingerprint, type EventTranslationField } from "../../../lib/eventLocalization";
-const labels:Record<string,string>={event_name:"Event name",event_public_summary:"Public summary",event_description:"Description (HTML)",event_venue_name:"Venue",event_room_detail:"Room",event_location:"Address",event_travel:"Travel information",event_recurring_schedule:"Recurring schedule",event_public_cta_label:"Action button",event_public_success_message:"Success message",event_public_privacy_label:"Privacy label",event_public_privacy_text:"Privacy text",event_public_contact_intro:"Contact introduction",event_public_contact_hours:"Contact hours"};
-export function EventLocalizationPanel({settings,onChange,apiFetch,eventId,onUploadImage,onSave}:{settings:Settings;onChange:(patch:Partial<Settings>)=>void;apiFetch?:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>;eventId:string;onSave:(patch:Pick<Settings,"event_content_language"|"event_translations_json">)=>Promise<void>;onUploadImage?:(file:File)=>Promise<string|null>}) {
- const [target,setTarget]=useState("original");const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
- const mounted=useRef(true);
- useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
- const primary=normalizeLocale(settings.event_content_language);
- const locale=normalizeLocale(target);
- const translations=parseEventLocalizations(settings.event_translations_json);
- const current=translations[locale];
- const source=extractEventContent({...settings});
- const fingerprint=eventContentFingerprint(source);
- const stale=!!current&&current.sourceFingerprint!==fingerprint;
- const update=(next:typeof current)=>onChange({event_translations_json:JSON.stringify({...translations,[locale]:next})});
- const edit=(field:EventTranslationField,value:string)=>update({fields:{...current?.fields,[field]:value},sourceFingerprint:current?.sourceFingerprint||fingerprint,published:current?.published||false,publishedFields:current?.publishedFields??(current?.published?current.fields:undefined)});
- const persist=async(next:typeof current,success:string)=>{
-   setBusy(true);setMessage("");
-   try{
-     await onSave({event_content_language:primary,event_translations_json:JSON.stringify({...translations,[locale]:next})});
-     if(mounted.current)setMessage(success);
-   }catch(error){if(mounted.current)setMessage(String(error));}finally{if(mounted.current)setBusy(false);}
- };
- const translate=async()=>{
-   if(!apiFetch||!primary||!locale||locale===primary)return;
-   if(current&&Object.values(current.fields).some(Boolean)&&!window.confirm("Replace existing translation with a new AI draft?"))return;
-   setBusy(true);setMessage("");
-   try{
-     const res=await apiFetch("/api/events/"+encodeURIComponent(eventId)+"/translate-content",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:primary,target:locale,fields:source})});
-     const data=await res.json();if(!res.ok)throw Error(data.error||"Translation failed");
-     if(!mounted.current)return;
-     update({fields:data.fields,sourceFingerprint:data.sourceFingerprint,published:current?.published||false,publishedFields:current?.publishedFields??(current?.published?current.fields:undefined)});setMessage("AI draft ready. Review and publish, or save Event Setup to retain the draft.");
-   }catch(error){if(mounted.current)setMessage(String(error));}finally{if(mounted.current)setBusy(false);}
- };
- return <section className="md:col-span-2 rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-   <h3 className="font-semibold">Multilingual Event Content</h3>
-   <p className="text-xs text-slate-500">Write the original once, translate with AI, review, then publish. Save Event Setup to retain drafts or original edits. Approve & Publish saves the translation immediately. Existing content is always the fallback. Public language switch supports Thai and English.</p>
-   <div className="grid gap-2 sm:grid-cols-2">
-     <label className="text-xs">Original language<select value={primary} disabled={busy} onChange={e=>{onChange({event_content_language:e.target.value});if(target===e.target.value)setTarget("original");}} className="block w-full rounded-lg border p-2 text-sm"><option value="">Choose original language</option><option value="th">ไทย</option><option value="en">English</option>{primary&&!["th","en"].includes(primary)&&<option value={primary}>{primary}</option>}</select></label>
-     <label className="text-xs">Editing language<select value={target} disabled={busy} onChange={e=>{setTarget(e.target.value);setMessage("");}} className="block w-full rounded-lg border p-2 text-sm"><option value="original">Original content</option><option value="en" disabled={primary==="en"}>English</option><option value="th" disabled={primary==="th"}>ไทย</option><option value="zh">中文 (prepared)</option><option value="ja">日本語 (prepared)</option><option value="fr">Français (prepared)</option></select></label>
-   </div>
-   {target==="original"&&<div className="space-y-3"><label className="block text-xs">Event Title<input className="block w-full rounded-lg border p-2 text-sm" value={settings.event_name} onChange={e=>onChange({event_name:e.target.value})}/></label><label className="block text-xs">Summary<textarea className="block w-full rounded-lg border p-2 text-sm" value={settings.event_public_summary} onChange={e=>onChange({event_public_summary:e.target.value})}/></label><div className="text-xs">Description</div><EventDescriptionHtmlEditor key="original" value={settings.event_description} onChange={value=>onChange({event_description:value})} onUploadImage={onUploadImage}/></div>}
-   {primary&&locale&&locale!==primary&&<><div className="flex flex-wrap gap-2 items-center"><button type="button" disabled={busy||!apiFetch||!eventId} onClick={()=>void translate()} className="rounded-lg bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-50">{busy?"Translating…":"Generate AI translation"}</button><span className="text-xs">{stale?"Source changed — review translation":current?.published?"Published · edits remain draft until approved":current?"Draft":"Not translated"}</span></div>
-   <div className="space-y-3"><p className="text-sm font-medium">Edit translation</p>{TRANSLATABLE_EVENT_FIELDS.filter(key=>["event_name","event_description","event_public_summary"].includes(key)||source[key]?.trim()).map(key=><label key={key} className="block text-xs font-medium">{labels[key]}<span className="block whitespace-pre-wrap text-slate-500 font-normal max-h-24 overflow-auto">{source[key]}</span>{key==="event_description"?<EventDescriptionHtmlEditor key={locale} value={current?.fields[key]||""} onChange={v=>{if(!busy)edit(key,v);}} onUploadImage={onUploadImage}/>:<textarea disabled={busy} value={current?.fields[key]||""} onChange={e=>edit(key,e.target.value)} rows={2} className="block w-full rounded-lg border p-2 font-normal text-sm" />}</label>)}</div>
-   {current&&<div className="flex flex-wrap gap-2"><button type="button" disabled={busy||!Object.values(current.fields).some(v=>v.trim())} onClick={()=>void persist({...current,sourceFingerprint:fingerprint,published:true,publishedFields:{...current.fields}},"Translation published. Public visitors can now switch language.")} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs text-white">Approve & publish translation</button><button type="button" disabled={busy} onClick={()=>void persist({...current,published:false,publishedFields:undefined},"Translation unpublished.")} className="rounded-lg border px-3 py-2 text-xs">Unpublish translation</button></div>}</>}
-   {message&&<p role="status" className="text-xs text-slate-600">{message}</p>}
- </section>;
+import {
+  TRANSLATABLE_EVENT_FIELDS, extractEventContent, parseEventLocalizations, normalizeLocale, eventContentFingerprint,
+  type EventTranslation, type EventTranslationDrafts, type EventTranslationField,
+} from "../../../lib/eventLocalization";
+import { initialEventTranslation, resolveEventTranslationSuggestion, saveManualTranslation } from "../../../lib/eventTranslationSync";
+
+const languages = [["th", "ไทย"], ["en", "English"], ["zh", "中文"], ["ja", "日本語"], ["fr", "Français"]];
+const labels: Record<EventTranslationField, string> = {
+  event_name: "Event name", event_public_summary: "Public summary", event_description: "Description",
+  event_venue_name: "Venue", event_room_detail: "Room", event_location: "Address", event_travel: "Travel information",
+  event_recurring_schedule: "Recurring schedule", event_public_cta_label: "Action button",
+  event_public_success_message: "Success message", event_public_privacy_label: "Privacy label",
+  event_public_privacy_text: "Privacy text", event_public_contact_intro: "Contact introduction", event_public_contact_hours: "Contact hours",
+};
+const inputClass = "block w-full rounded-lg border p-2 text-sm";
+const buttonClass = "rounded-lg border px-3 py-2 text-xs disabled:opacity-50";
+
+export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSave, onSync, savedLanguage, saving, drafts, updateDrafts }: {
+  settings: Settings;
+  onChange: (patch: Partial<Settings>) => void;
+  onSave: (updates: Record<string, EventTranslation>) => Promise<void>;
+  onSync: (locale: string, translation: EventTranslation) => Promise<void>;
+  onUploadImage?: (file: File) => Promise<string | null>;
+  savedLanguage: string;
+  saving: boolean;
+  drafts: EventTranslationDrafts;
+  updateDrafts: (update: (drafts: EventTranslationDrafts) => EventTranslationDrafts) => void;
+}) {
+  const [target, setTarget] = useState("original");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const primary = normalizeLocale(settings.event_content_language);
+  const translations = parseEventLocalizations(settings.event_translations_json);
+  const locale = target === "original" || target === primary ? "" : target;
+  const current = translations[locale] ?? initialEventTranslation;
+  const draft = drafts[locale];
+  const fields = draft?.fields ?? current.fields;
+  const source = extractEventContent(settings);
+  const locked = busy || saving;
+  const canWrite = Boolean(primary) && primary === normalizeLocale(savedLanguage);
+  const options = [...languages, ...Object.keys(translations).filter(code => !languages.some(([id]) => id === code)).map(code => [code, code])];
+  const stale = Boolean(current.sourceFingerprint) && current.sourceFingerprint !== eventContentFingerprint(source);
+  const reviewFields = Object.keys(current.suggestions ?? {}).length;
+  const hasSavedDraftChanges = current.published && current.publishedFields &&
+    TRANSLATABLE_EVENT_FIELDS.some(field => (current.fields[field] ?? "") !== (current.publishedFields?.[field] ?? ""));
+
+  const run = async (action: () => Promise<void>, success: string) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+      setMessage(success);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "บันทึกคำแปลไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const edit = (field: EventTranslationField, value: string) => updateDrafts(previous => ({
+    ...previous, [locale]: { fields: { ...fields, [field]: value }, baseline: draft?.baseline ?? current.fields },
+  }));
+
+  const persist = (next: EventTranslation, success: string, clearDraft = false) => void run(async () => {
+    await onSave({ [locale]: next });
+    if (clearDraft) updateDrafts(previous => {
+      const updated = { ...previous };
+      delete updated[locale];
+      return updated;
+    });
+  }, success);
+
+  const saveDraft = (publish: boolean) => {
+    if (draft && JSON.stringify(draft.baseline) !== JSON.stringify(current.fields)) {
+      setMessage("คำแปลที่บันทึกไว้เปลี่ยนระหว่างแก้ไข คัดลอกข้อความที่แก้ไว้แล้วโหลดอีเวนต์ใหม่ก่อนบันทึก");
+      return;
+    }
+    const next = saveManualTranslation(current, fields);
+    const touched = TRANSLATABLE_EVENT_FIELDS.filter(field => fields[field] !== current.fields[field]);
+    if (publish) {
+      const publishedFields = current.published ? { ...(current.publishedFields ?? current.fields) } : { ...fields };
+      for (const field of touched) publishedFields[field] = fields[field];
+      next.published = true;
+      next.publishedFields = publishedFields;
+    }
+    persist(next, publish ? "บันทึกและเผยแพร่คำแปลแล้ว" : "บันทึกฉบับร่างแล้ว", true);
+  };
+
+  const resolve = (field: EventTranslationField, useSuggestion: boolean) => {
+    persist(resolveEventTranslationSuggestion(current, field, useSuggestion),
+      useSuggestion ? "บันทึกคำแปลที่เสนอแล้ว" : "เก็บคำแปลเดิมแล้ว");
+  };
+
+  return <section className="md:col-span-2 rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+    <h3 className="font-semibold">เนื้อหาอีเวนต์หลายภาษา</h3>
+    <div className="grid gap-2 sm:grid-cols-2">
+      <label className="text-xs">ภาษาต้นฉบับ
+        <select value={primary} disabled={locked} onChange={event => {
+          onChange({ event_content_language: event.target.value });
+          if (target === event.target.value) setTarget("original");
+        }} className={inputClass}>
+          <option value="">เลือกภาษาต้นฉบับ</option>
+          {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      <label className="text-xs">ภาษาที่กำลังแก้
+        <select value={locale || "original"} disabled={locked} onChange={event => { setTarget(event.target.value); setMessage(""); }} className={inputClass}>
+          <option value="original">ต้นฉบับ</option>
+          {options.filter(([id]) => id !== primary).map(([id, name]) => <option key={id} value={id}>{name}{drafts[id] ? " *" : ""}</option>)}
+        </select>
+      </label>
+    </div>
+    {primary && <fieldset disabled={locked || !canWrite} className="flex flex-wrap gap-x-3 gap-y-2 rounded-lg border px-3 pb-2">
+      <legend className="px-1 text-xs">ภาษาที่รวมในปุ่มอัปเดตทุกภาษา</legend>
+      {options.filter(([id]) => id !== primary).map(([id, name]) => {
+        const record = translations[id];
+        return <label className="flex items-center gap-1.5 text-sm" key={id}>
+          <input type="checkbox" checked={!!record && record.autoUpdate !== false} onChange={event => {
+            const next = { ...(record ?? initialEventTranslation), autoUpdate: event.target.checked };
+            void run(() => onSave({ [id]: next }), "บันทึกภาษาที่เลือกแล้ว");
+          }} />
+          {name}
+        </label>;
+      })}
+    </fieldset>}
+    {primary && !canWrite && <p className="text-xs text-slate-600">บันทึก Event Setup เพื่อใช้ภาษาต้นฉบับที่เลือกก่อน</p>}
+    {!locale && <div className="space-y-3">
+      <label className="block text-xs">Event Title<input className={inputClass} value={settings.event_name} onChange={event => onChange({ event_name: event.target.value })} /></label>
+      <label className="block text-xs">Summary<textarea className={inputClass} value={settings.event_public_summary} onChange={event => onChange({ event_public_summary: event.target.value })} /></label>
+      <div className="text-xs">Description</div>
+      <EventDescriptionHtmlEditor key="original" value={settings.event_description} onChange={value => onChange({ event_description: value })} onUploadImage={onUploadImage} />
+    </div>}
+    {locale && primary && <>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={locked || !canWrite || Boolean(draft)} className={buttonClass}
+          onClick={() => void run(() => onSync(locale, current), "ตรวจและอัปเดตคำแปลของภาษานี้แล้ว")}>อัปเดตภาษานี้จากต้นฉบับที่บันทึกแล้ว</button>
+        <span className="text-xs">
+          {current.published ? "เผยแพร่แล้ว" : Object.keys(current.fields).length ? "ฉบับร่าง" : "ยังไม่มีคำแปล"}
+          {stale ? " · ต้นฉบับมีการเปลี่ยนแปลง" : ""}
+          {reviewFields ? " · รอตรวจ " + reviewFields + " ช่อง" : ""}
+          {draft ? " · ยังไม่ได้บันทึก" : ""}
+        </span>
+      </div>
+      {TRANSLATABLE_EVENT_FIELDS.filter(field =>
+        ["event_name", "event_description", "event_public_summary"].includes(field) ||
+        source[field]?.trim() || fields[field] || current.suggestions?.[field] !== undefined,
+      ).map(field => <div key={field} className="space-y-1">
+        <label htmlFor={"translation-" + field} className="block text-xs font-medium">{labels[field]}</label>
+        {field === "event_description"
+          ? <EventDescriptionHtmlEditor key={locale} value={fields[field] ?? ""} onChange={value => edit(field, value)}
+              readOnly={locked} onUploadImage={onUploadImage} />
+          : <textarea id={"translation-" + field} disabled={locked} value={fields[field] ?? ""} onChange={event => edit(field, event.target.value)} rows={2} className={inputClass} />}
+        {current.suggestions?.[field] !== undefined && <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-950">
+          <p className="font-semibold">รอตรวจคำแปลที่เสนอ</p>
+          {field === "event_description" && current.suggestions[field]
+            ? <div className="event-description-content max-h-48 overflow-auto" dangerouslySetInnerHTML={{ __html: renderEventDescriptionHtml(current.suggestions[field]) }} />
+            : <p className="max-h-48 overflow-auto whitespace-pre-wrap">{current.suggestions[field] || "ลบเนื้อหาส่วนนี้ตามต้นฉบับ"}</p>}
+          <div className="flex gap-2">
+            <button type="button" disabled={locked || Boolean(draft)} className={buttonClass} onClick={() => resolve(field, true)}>ใช้คำแปลที่เสนอ</button>
+            <button type="button" disabled={locked || Boolean(draft)} className={buttonClass} onClick={() => resolve(field, false)}>เก็บคำแปลเดิม</button>
+          </div>
+        </div>}
+      </div>)}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={locked || !canWrite || !draft} className={buttonClass} onClick={() => saveDraft(current.published)}>บันทึกคำแปล</button>
+        {!current.published && <button type="button" disabled={locked || !canWrite || !Object.values(fields).some(value => value.trim()) || !!reviewFields}
+          className={buttonClass} onClick={() => saveDraft(true)}>เผยแพร่คำแปล</button>}
+        {hasSavedDraftChanges && <button type="button" disabled={locked || Boolean(draft) || !!reviewFields} className={buttonClass}
+          onClick={() => persist({ ...current, publishedFields: { ...current.fields } }, "เผยแพร่ฉบับร่างที่บันทึกไว้แล้ว")}>
+          เผยแพร่ฉบับร่างที่บันทึกไว้
+        </button>}
+        {draft && <button type="button" disabled={locked} className={buttonClass} onClick={() => updateDrafts(previous => {
+          const updated = { ...previous };
+          delete updated[locale];
+          return updated;
+        })}>ยกเลิกการแก้ไข</button>}
+        {current.published && <button type="button" disabled={locked || Boolean(draft)} className={buttonClass}
+          onClick={() => persist({ ...current, published: false, publishedFields: undefined }, "ยกเลิกเผยแพร่คำแปลแล้ว")}>ยกเลิกเผยแพร่</button>}
+      </div>
+    </>}
+    {(busy || message) && <p role="status" className="text-xs text-slate-600">{busy ? "กำลังประมวลผล…" : message}</p>}
+  </section>;
 }

@@ -1,3 +1,5 @@
+import { parseEventLocalizations, normalizeLocale, type EventTranslation, type EventTranslationDrafts } from "../../../lib/eventLocalization";
+import { EventScheduleEditor } from "./EventScheduleEditor";
 import { resolvePublicHeaderColor, resolvePublicLayout, getPublicHeaderForeground } from "../../../lib/publicEventPageBranding";
 import { EventLocalizationPanel } from "./EventLocalizationPanel";
 import { EventDescriptionContent } from "../../../components/EventDescriptionContent";
@@ -141,7 +143,14 @@ type EventWorkspaceScreenProps = {
   getRegistrationAvailabilityLabel: (status: EventRecord["registration_availability"]) => string;
   eventSetupDirty: boolean;
   saveEventDetails: () => unknown;
-  saveEventLocalization: (patch: Pick<Settings,"event_content_language"|"event_translations_json">)=>Promise<void>;
+  saveEventLocalization: (updates: Record<string, EventTranslation>) => Promise<void>;
+  syncEventLocalization: (locale: string, current: EventTranslation) => Promise<void>;
+  savedEventContentLanguage: string;
+  translationDrafts: EventTranslationDrafts;
+  updateTranslationDrafts: (update: (drafts: EventTranslationDrafts) => EventTranslationDrafts) => void;
+  saveEventAndUpdateLanguages: (view: "setup" | "public") => Promise<void>;
+  updatingEventTranslations: boolean;
+  eventTranslationStatus: string;
   saving: boolean;
   handleUpdateEvent: (changes: {
     status?: MutableEventStatus;
@@ -462,6 +471,13 @@ export function EventWorkspaceScreen({
   eventSetupDirty,
   saveEventDetails,
   saveEventLocalization,
+  syncEventLocalization,
+  savedEventContentLanguage,
+  translationDrafts,
+  updateTranslationDrafts,
+  saveEventAndUpdateLanguages,
+  updatingEventTranslations,
+  eventTranslationStatus,
   saving,
   handleUpdateEvent,
   handleEnableWebRegistration,
@@ -543,8 +559,12 @@ export function EventWorkspaceScreen({
         capacity:Number(summary.capacity),
         occupied:Number(summary.confirmed_attendees)+Number(summary.held_attendees)} : null);
     }).catch(()=>{if(!controller.signal.aborted)setPaidSeats(null);});
-    return ()=>controller.abort();
-  },[apiFetch,selectedEventId]);
+    return () => controller.abort();
+  }, [apiFetch, selectedEventId]);
+  const canUpdateLanguages = !!normalizeLocale(savedEventContentLanguage) &&
+    Object.entries(parseEventLocalizations(settings.event_translations_json)).some(([locale, record]) =>
+      locale !== normalizeLocale(settings.event_content_language) && record.autoUpdate !== false,
+    );
   const currentPaidSeats=paidSeats?.eventId===selectedEventId?paidSeats:null;
   const [mobileWorkspaceBrowserOpen, setMobileWorkspaceBrowserOpen] = useState(false);
   const [publicMediaUploadKey, setPublicMediaUploadKey] = useState("");
@@ -661,14 +681,23 @@ export function EventWorkspaceScreen({
                   <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-start">
                     <ActionButton
                       onClick={() => void saveEventDetails()}
-                      disabled={saving}
-                      tone="blue"
-                      active
+                      disabled={saving || updatingEventTranslations}
+                      tone={canUpdateLanguages ? "neutral" : "blue"}
+                      active={!canUpdateLanguages}
                       className="text-sm shrink-0"
                     >
                       {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                       Save Event Setup
                     </ActionButton>
+                    {canUpdateLanguages && <ActionButton
+                      onClick={() => void saveEventAndUpdateLanguages("setup")}
+                      disabled={saving || updatingEventTranslations}
+                      tone="blue" active className="text-sm shrink-0"
+                    >
+                      <RefreshCw className={updatingEventTranslations ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                      บันทึกและอัปเดตทุกภาษา
+                    </ActionButton>}
+                    {eventTranslationStatus && <p role="status" className="w-full self-center text-xs text-slate-600">{eventTranslationStatus}</p>}
                     <ActionButton
                       onClick={() => void handleUpdateEvent({ status: eventStatusToggle.nextStatus })}
                       disabled={eventStatusToggle.disabled}
@@ -806,7 +835,11 @@ export function EventWorkspaceScreen({
                 )}
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <EventLocalizationPanel key={selectedEventId} settings={settings} onChange={patch=>setSettings(current=>({...current,...patch}))} apiFetch={apiFetch} eventId={selectedEventId} onSave={saveEventLocalization} onUploadImage={file=>handlePublicEventMediaUpload(file,"description_image")}/>
+                  <EventLocalizationPanel key={selectedEventId} settings={settings}
+                    onChange={patch => setSettings(current => ({ ...current, ...patch }))}
+                    onSave={saveEventLocalization} onSync={syncEventLocalization} savedLanguage={savedEventContentLanguage}
+                    drafts={translationDrafts} updateDrafts={updateTranslationDrafts}
+                    saving={saving || updatingEventTranslations} onUploadImage={file => handlePublicEventMediaUpload(file, "description_image")} />
 
                   <div className="md:col-span-2">
                     <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Event type</label>
@@ -814,7 +847,9 @@ export function EventWorkspaceScreen({
                       <option value="single">Single Event</option><option value="recurring">Recurring Event</option><option value="campaign">Ongoing Campaign</option>
                     </select>
                     {settings.event_type === "campaign" && <p className="mt-1 text-xs text-slate-500">Agent scope: This Campaign Only. The existing Global System Prompt is inherited. Add campaign-specific instructions in Event Context. No booking tools.</p>}
-                    {settings.event_type !== "single" && <label className="mt-3 block text-xs font-bold uppercase text-slate-500">Recurring schedule (local time)<textarea value={settings.event_recurring_schedule} onChange={(event) => setSettings({ ...settings, event_recurring_schedule: event.target.value })} placeholder="Every Sunday, 10:00–12:00" className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm normal-case font-normal" /></label>}
+                    {settings.event_type !== "single" && <EventScheduleEditor key={selectedEventId} raw={settings.event_schedule_json}
+                      timezone={settings.event_timezone} onChange={value => setSettings(current => ({ ...current, event_schedule_json: value }))} />}
+                    {settings.event_type !== "single" && !settings.event_schedule_json && <label className="mt-3 block text-xs font-bold uppercase text-slate-500">Recurring schedule (local time)<textarea value={settings.event_recurring_schedule} onChange={(event) => setSettings({ ...settings, event_recurring_schedule: event.target.value })} placeholder="Every Sunday, 10:00–12:00" className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm normal-case font-normal" /></label>}
                   </div>
                   <div className="md:col-span-2">
                     <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Organizer</label>
@@ -1219,14 +1254,23 @@ export function EventWorkspaceScreen({
                     </ActionButton>
                     <ActionButton
                       onClick={() => void saveEventPublicPage()}
-                      disabled={saving}
-                      tone="blue"
-                      active
+                      disabled={saving || updatingEventTranslations}
+                      tone={canUpdateLanguages ? "neutral" : "blue"}
+                      active={!canUpdateLanguages}
                       className="w-full text-sm sm:w-auto sm:shrink-0"
                     >
                       {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                       Save Public Page
                     </ActionButton>
+                    {canUpdateLanguages && <ActionButton
+                      onClick={() => void saveEventAndUpdateLanguages("public")}
+                      disabled={saving || updatingEventTranslations}
+                      tone="blue" active className="text-sm shrink-0"
+                    >
+                      <RefreshCw className={updatingEventTranslations ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                      บันทึกและอัปเดตทุกภาษา
+                    </ActionButton>}
+                    {eventTranslationStatus && <p role="status" className="w-full self-center text-xs text-slate-600">{eventTranslationStatus}</p>}
                     {eventWorkspacePanelCollapsed && (
                       <button
                         type="button"

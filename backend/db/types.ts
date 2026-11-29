@@ -1140,6 +1140,7 @@ export interface AppDatabase {
   close(): Promise<void>;
   getSettingsMap(eventId?: string): Promise<Record<string, string>>;
   getSettingValue(key: string, eventId?: string): Promise<string | undefined>;
+  compareAndSetEventSetting(eventId: string, key: string, expected: string, value: string): Promise<boolean>;
   upsertSettings(entries: Record<string, string>, eventId?: string): Promise<void>;
   getRegistrationById(id: string): Promise<RegistrationRow | undefined>;
   listRegistrations(limit?: number, eventId?: string): Promise<RegistrationRow[]>;

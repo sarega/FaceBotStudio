@@ -2001,6 +2001,16 @@ export class SqliteAppDatabase implements AppDatabase {
     return row?.updated_at || null;
   }
 
+  async compareAndSetEventSetting(eventId: string, key: string, expected: string, value: string) {
+    return this.db.prepare(
+      'INSERT INTO event_settings (event_id, key, value, updated_at) ' +
+      "SELECT @eventId, @key, @value, CURRENT_TIMESTAMP WHERE @expected = '' " +
+      'OR EXISTS (SELECT 1 FROM event_settings WHERE event_id = @eventId AND key = @key) ' +
+      'ON CONFLICT (event_id, key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP ' +
+      'WHERE event_settings.value = @expected',
+    ).run({ eventId, key, value, expected }).changes === 1;
+  }
+
   async upsertSettings(entries: Record<string, string>, eventId = DEFAULT_EVENT_ID) {
     const eventStmt = this.db.prepare(
       `INSERT INTO event_settings (event_id, key, value, updated_at)

@@ -9,6 +9,7 @@ import {
 type EventDescriptionHtmlEditorProps = {
   value: string;
   onChange: (value: string) => void;
+  readOnly?: boolean;
   onUploadImage?: (file: File) => Promise<string | null>;
 };
 
@@ -22,7 +23,7 @@ function ToolbarButton({ label, onClick, children, disabled }: ToolbarButtonProp
     title={label} aria-label={label}>{children}</button>;
 }
 
-export function EventDescriptionHtmlEditor({ value, onChange, onUploadImage }: EventDescriptionHtmlEditorProps) {
+export function EventDescriptionHtmlEditor({ value, onChange, onUploadImage, readOnly = false }: EventDescriptionHtmlEditorProps) {
   const [mode, setMode] = useState<"visual" | "html">("visual");
   const [uploading, setUploading] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -125,7 +126,7 @@ export function EventDescriptionHtmlEditor({ value, onChange, onUploadImage }: E
 
   const switchMode = (next: "visual" | "html") => {
     if (next === mode) return;
-    if (mode === "visual") sync();
+    if (mode === "visual" && !readOnly) sync();
     setEmojiOpen(false);
     setMode(next);
   };
@@ -139,7 +140,7 @@ export function EventDescriptionHtmlEditor({ value, onChange, onUploadImage }: E
       </div>
     </div>
     {mode === "visual" ? <>
-      <div className="relative flex flex-wrap items-center gap-1 border-b border-slate-200 bg-white px-3 py-2">
+      <fieldset disabled={readOnly} className="relative flex min-w-0 flex-wrap items-center gap-1 border-b border-slate-200 bg-white px-3 py-2">
         <select defaultValue="p" onChange={(event) => command("formatBlock", event.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600" aria-label="Paragraph style"><option value="p">Paragraph</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="blockquote">Quote</option></select>
         <select defaultValue="16" onChange={(event) => applyFontSize(event.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600" aria-label="Font size"><option value="8">8 px</option><option value="9">9 px</option><option value="10">10 px</option><option value="11">11 px</option><option value="12">12 px</option><option value="14">14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option><option value="24">24 px</option><option value="30">30 px</option><option value="36">36 px</option></select>
         <select defaultValue="Sarabun" onChange={(event) => command("fontName", event.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600" aria-label="Font family"><option>Sarabun</option><option>Noto Sans Thai</option><option>Tahoma</option><option>Arial</option><option>Georgia</option><option>Times New Roman</option></select>
@@ -152,15 +153,15 @@ export function EventDescriptionHtmlEditor({ value, onChange, onUploadImage }: E
         <ToolbarButton label="Emoji" onClick={() => { rememberSelection(); setEmojiOpen((open) => !open); }}><Smile className="h-4 w-4" /></ToolbarButton><ToolbarButton label="Undo" onClick={() => command("undo")}><Undo2 className="h-4 w-4" /></ToolbarButton><ToolbarButton label="Redo" onClick={() => command("redo")}><Redo2 className="h-4 w-4" /></ToolbarButton><ToolbarButton label="Clear formatting" onClick={() => command("removeFormat")}><RemoveFormatting className="h-4 w-4" /></ToolbarButton>
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(event) => void handleImage(event)} />
         {emojiOpen && <div className="absolute right-3 top-full z-20 mt-1 grid grid-cols-8 gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">{EMOJIS.map((emoji) => <button key={emoji} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => insertEmoji(emoji)} className="h-8 w-8 rounded-lg text-lg hover:bg-slate-100">{emoji}</button>)}</div>}
-      </div>
-      {selectedImage && <div className="flex flex-wrap items-center gap-1 border-b border-blue-100 bg-blue-50 px-3 py-2 text-xs text-slate-600">
+      </fieldset>
+      {selectedImage && !readOnly && <div className="flex flex-wrap items-center gap-1 border-b border-blue-100 bg-blue-50 px-3 py-2 text-xs text-slate-600">
         <span className="mr-1 font-semibold text-blue-700">Image size</span>
         {["25%", "50%", "75%", "100%"].map((width) => <button key={width} type="button" onClick={() => resizeSelectedImage(width)} className="rounded-md border border-blue-200 bg-white px-2 py-1 font-semibold hover:border-blue-400 hover:text-blue-700">{width}</button>)}
         <button type="button" onClick={setCustomImageWidth} className="rounded-md border border-blue-200 bg-white px-2 py-1 font-semibold hover:border-blue-400 hover:text-blue-700">Custom…</button>
         <button type="button" onClick={() => setSelectedImage(null)} className="ml-auto text-slate-500 hover:text-slate-800">Done</button>
       </div>}
-      <div ref={editorRef} contentEditable suppressContentEditableWarning onInput={sync} onKeyUp={rememberSelection} onMouseUp={rememberSelection} onClick={(event) => setSelectedImage(event.target instanceof HTMLImageElement ? event.target : null)} className="event-description-content rich-event-editor min-h-[24rem] bg-white p-5 outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 sm:p-7" data-placeholder="Tell attendees what makes this event special…" />
-    </> : <textarea value={value} onChange={(event) => { lastValueRef.current = event.target.value; onChange(event.target.value); }} rows={16} className="min-h-[24rem] w-full resize-y border-0 bg-slate-950 p-5 font-mono text-sm leading-6 text-slate-100 outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500" placeholder="<h2>Event heading</h2>\n<p>Event details…</p>" />}
+      <div ref={editorRef} contentEditable={!readOnly} suppressContentEditableWarning onInput={sync} onKeyUp={rememberSelection} onMouseUp={rememberSelection} onClick={(event) => setSelectedImage(event.target instanceof HTMLImageElement ? event.target : null)} className="event-description-content rich-event-editor min-h-[24rem] bg-white p-5 outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 sm:p-7" data-placeholder="Tell attendees what makes this event special…" />
+    </> : <textarea readOnly={readOnly} value={value} onChange={(event) => { lastValueRef.current = event.target.value; onChange(event.target.value); }} rows={16} className="min-h-[24rem] w-full resize-y border-0 bg-slate-950 p-5 font-mono text-sm leading-6 text-slate-100 outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500" placeholder="<h2>Event heading</h2>\n<p>Event details…</p>" />}
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500"><span>Images: PNG, JPG, WebP, or GIF · maximum 4 MB each</span><span>{value.length.toLocaleString()} characters</span></div>
   </div>;
 }

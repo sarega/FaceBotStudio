@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.42 - 2026-11-29
+
+- Update selected event translations together and reuse unchanged fields and description paragraphs.
+- Preserve manually edited translations and show proposed updates for review when the original changes.
+- Set weekly session times and dated cancellations or reschedules for campaigns and recurring events. The public event page and event bot use the same calendar.
+- Verify weekdays against explicit dates and compute relative dates in the event's time zone before the bot replies.
+
 ## 0.11.41 - 2026-11-28
 
 - Start scanning all stored slips with one click, without manual batches of 12.

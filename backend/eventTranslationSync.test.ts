@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { eventContentFingerprint, localizeEventSettings, parseEventLocalizations } from "../src/lib/eventLocalization";
+import {
+  initialEventTranslation, matchTranslationBlocks, resolveEventTranslationSuggestion, saveManualTranslation, syncEventTranslation,
+} from "../src/lib/eventTranslationSync";
+
+test("description alignment distinguishes insertions, replacements, reorderings and ambiguous gaps", () => {
+  const mapping = (a: string[], b: string[]) => [...matchTranslationBlocks(a, b).sourceIndex].sort((x, y) => x[0] - y[0]);
+  assert.deepEqual(mapping(["a", "b"], ["a", "new", "b"]), [[0, 0], [2, 1]]);
+  assert.deepEqual(mapping(["a", "b"], ["a", "edited"]), [[0, 0], [1, 1]]);
+  assert.deepEqual(mapping(["a", "b", "c"], ["c", "a", "b"]), [[0, 2], [1, 0], [2, 1]]);
+  assert.equal(matchTranslationBlocks(["a", "b", "c"], ["a", "edit", "new", "c"]).ambiguous, true);
+});
+
+test("manual override stays live while other fields update and the proposed change is reusable", async () => {
+  const initial = { event_name: "ชื่อ", event_public_summary: "สรุป" };
+  const request = (source: typeof initial, previousSource: typeof initial, current = initialEventTranslation,
+    translate = async (segments: Record<string, string>) => Object.fromEntries(
+      Object.entries(segments).map(([id, value]) => [id, "AI " + value]),
+    )) => syncEventTranslation({ source, previousSource, sourceLanguage: "th", previousLanguage: "th", current, translate });
+  const generated = await request(initial, initial);
+  const manual = saveManualTranslation(generated, { ...generated.fields, event_name: "Hand-edited title" });
+  const published = { ...manual, published: true, publishedFields: manual.fields };
+  const step = { event_name: "ชื่อใหม่", event_public_summary: "สรุปใหม่" };
+  const updated = await request(step, initial, published);
+  assert.equal(updated.publishedFields?.event_name, "Hand-edited title");
+  assert.equal(updated.publishedFields?.event_public_summary, "AI สรุปใหม่");
+  assert.equal(updated.suggestions.event_name, "AI ชื่อใหม่");
+  const saved = parseEventLocalizations(JSON.stringify({ en: updated })).en;
+  const after = await request({ ...step, event_public_summary: "รอบถัดไป" }, step, saved, async segments => {
+    assert.deepEqual(Object.keys(segments), ["event_public_summary_0"]);
+    return { event_public_summary_0: "Next session" };
+  });
+  const accepted = resolveEventTranslationSuggestion(after, "event_name", true);
+  assert.equal(accepted.publishedFields?.event_name, "AI ชื่อใหม่");
+  assert.equal(accepted.suggestions?.event_name, undefined);
+});
+
+test("unchanged legacy wording can be adopted without a provider call and drafts stay unpublished", async () => {
+  const source = { event_name: "ชื่อ" };
+  const record = await syncEventTranslation({
+    source, previousSource: source, sourceLanguage: "th", previousLanguage: "th",
+    current: { fields: { event_name: "Existing title" }, sourceFingerprint: eventContentFingerprint(source), published: false },
+    translate: async () => { throw Error("Unexpected provider request"); },
+  });
+  assert.equal(record.fields.event_name, "Existing title");
+  assert.deepEqual(record.locks.event_name, [0]);
+  const settings = { ...source, event_content_language: "th", event_translations_json: JSON.stringify({ en: record }) };
+  assert.equal(localizeEventSettings(settings, "en").event_name, "ชื่อ");
+});

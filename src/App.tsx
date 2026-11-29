@@ -1,3 +1,6 @@
+import { parseEventSchedule } from "./lib/eventSchedule";
+import { eventContentFingerprint, eventTextFingerprint, extractEventContent, normalizeLocale, parseEventLocalizations, type EventTranslation, type EventTranslationDrafts, displayEventLanguage } from "./lib/eventLocalization";
+import { syncEventTranslation } from "./lib/eventTranslationSync";
 import { EventChannelAssignments } from "./features/event/components/EventChannelAssignments";
 import { EVENT_FILTERS, eventMatchesFilter, type EventFilter } from "./lib/eventFilters";
 import { PaidCarpoolPanel } from "./features/registrations/components/PaidCarpoolPanel";
@@ -2147,6 +2150,7 @@ const INITIAL_SETTINGS: Settings = {
   event_map_url: "",
   event_type: "single",
   event_recurring_schedule: "",
+  event_schedule_json: "",
   event_date: "",
   event_end_date: "",
   event_description: "",
@@ -2253,6 +2257,7 @@ function getBlankEventScopedSettings() {
     event_map_url: "",
     event_type: "single",
   event_recurring_schedule: "",
+  event_schedule_json: "",
   event_date: "",
     event_end_date: "",
     event_description: "",
@@ -2357,6 +2362,7 @@ function getBlankEventScopedSettings() {
     | "event_map_url"
     | "event_type"
     | "event_recurring_schedule"
+    | "event_schedule_json"
     | "event_date"
     | "event_end_date"
     | "event_description"
@@ -2452,7 +2458,6 @@ function getBlankEventScopedSettings() {
 
 const EVENT_SETUP_SETTINGS_KEYS = [
   "event_content_language",
-  "event_translations_json",
   "event_public_summary",
   "event_public_organizer_profile_id",
   "event_name",
@@ -2463,6 +2468,7 @@ const EVENT_SETUP_SETTINGS_KEYS = [
   "event_map_url",
   "event_type",
   "event_recurring_schedule",
+  "event_schedule_json",
   "event_date",
   "event_end_date",
   "event_description",
@@ -2523,7 +2529,6 @@ const EVENT_PUBLIC_SETTINGS_KEYS = [
   "event_public_theme_color",
   "event_public_summary",
   "event_content_language",
-  "event_translations_json",
   "event_public_registration_enabled",
   "direct_ticketing_public_enabled",
   "customer_ticketing_enabled",
@@ -2720,6 +2725,7 @@ function buildSettingsFromResponse(previous: Settings, data: Partial<Settings> |
     event_location: typeof data.event_location === "string" ? data.event_location : "",
     event_map_url: typeof data.event_map_url === "string" ? data.event_map_url : "",
     event_type: data.event_type === "campaign" || data.event_type === "recurring" ? data.event_type : "single",
+    event_schedule_json: typeof data.event_schedule_json === "string" ? data.event_schedule_json : "",
     event_recurring_schedule: typeof data.event_recurring_schedule === "string" ? data.event_recurring_schedule : "",
     event_date: normalizeDateTimeLocalValue(typeof data.event_date === "string" ? data.event_date : ""),
     event_end_date: normalizeDateTimeLocalValue(typeof data.event_end_date === "string" ? data.event_end_date : ""),
@@ -3237,6 +3243,9 @@ export default function App() {
   const [organizerProfile, setOrganizerProfile] = useState<OrganizerProfileRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [eventTranslationDrafts, setEventTranslationDrafts] = useState<Record<string, EventTranslationDrafts>>({});
+  const [updatingEventTranslations, setUpdatingEventTranslations] = useState(false);
+  const [eventTranslationStatus, setEventTranslationStatus] = useState<{ eventId: string; text: string } | null>(null);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [emailStatus, setEmailStatus] = useState<AdminEmailStatusResponse | null>(null);
   const [emailStatusLoading, setEmailStatusLoading] = useState(false);
@@ -3247,6 +3256,7 @@ export default function App() {
   const [attendeeTheme, setAttendeeTheme] = useState(() => getStoredThemeMode(ATTENDEE_THEME_STORAGE_KEY));
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getStoredThemeMode());
   const [attendeeLocale, setAttendeeLocale] = useState<AppLanguage>(() => window.localStorage.getItem("meetrix-public-locale") === "en" ? "en" : "th");
+  const [eventContentLocale, setEventContentLocale] = useState<{ slug: string; locale: string } | null>(null);
   const [language, setLanguage] = useState<AppLanguage>(() => getStoredLanguage());
   const [userTimezone, setUserTimezone] = useState(DEFAULT_TIMEZONE);
   const [publicEventPage, setPublicEventPage] = useState<PublicEventPageResponse | null>(null);
@@ -5349,6 +5359,8 @@ export default function App() {
     events,
   ]);
 
+  const requestedEventLocale = eventContentLocale?.slug === publicEventSlug ? eventContentLocale.locale : attendeeLocale;
+
   useEffect(() => {
     if (!publicEventSlug) {
       setPublicEventPage(null);
@@ -5405,7 +5417,7 @@ export default function App() {
         attendee_name: "",
       });
       try {
-        const res = await apiFetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}?locale=${encodeURIComponent(attendeeLocale)}`, {cache:"no-store"});
+        const res = await apiFetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}?locale=${encodeURIComponent(requestedEventLocale)}`, {cache:"no-store"});
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error((data as { error?: string }).error || "Failed to load public event page");
@@ -5448,11 +5460,11 @@ export default function App() {
   useEffect(() => {
     if (!publicEventSlug || publicEventLoading) return;
     const controller=new AbortController();
-    void fetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}?locale=${encodeURIComponent(attendeeLocale)}`, {cache:"no-store",signal:controller.signal})
+    void fetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}?locale=${encodeURIComponent(requestedEventLocale)}`, {cache:"no-store",signal:controller.signal})
       .then(async res=>{if(!res.ok)throw Error("Could not load event language");const data=await res.json();if(!controller.signal.aborted)setPublicEventPage(data as PublicEventPageResponse);})
       .catch(error=>{if(!controller.signal.aborted)console.error("Event localization request failed",error);});
     return ()=>controller.abort();
-  }, [publicEventSlug, attendeeLocale, publicEventLoading]);
+  }, [publicEventSlug, requestedEventLocale, publicEventLoading]);
 
   useEffect(() => {
     if (!publicEventSlug) return;
@@ -7075,7 +7087,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!hasAnyUnsavedSettings || rolePreview.role) return;
+    const hasTranslationDrafts = Object.values(eventTranslationDrafts).some(drafts => Object.keys(drafts).length);
+    if ((!hasAnyUnsavedSettings && !hasTranslationDrafts) || rolePreview.role) return;
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -7084,7 +7097,102 @@ export default function App() {
 
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [hasAnyUnsavedSettings, rolePreview.role]);
+  }, [hasAnyUnsavedSettings, eventTranslationDrafts, rolePreview.role]);
+
+  const saveEventTranslationChanges = async (
+    updates: Record<string, EventTranslation>,
+    expectedSettings = savedSettings,
+    source?: Partial<Settings>,
+    eventId = selectedEventId,
+  ) => {
+    const expected = expectedSettings.event_translations_json;
+    const translations = JSON.stringify({ ...parseEventLocalizations(expected), ...updates });
+    const response = await apiFetch("/api/events/" + encodeURIComponent(eventId) + "/translations", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        expected: eventTextFingerprint(expected),
+        translations,
+        ...(source ? {
+          sourceFingerprint: eventContentFingerprint(source),
+          sourceLanguage: normalizeLocale(source.event_content_language),
+        } : {}),
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || "Could not save translations");
+    if (selectedEventIdRef.current === eventId) {
+      setSettings(current => ({ ...current, event_translations_json: data.translations }));
+      setSavedSettings(current => ({ ...current, event_translations_json: data.translations }));
+    }
+  };
+
+  const readSavedEventTranslationSource = async (eventId: string) => {
+    const response = await apiFetch("/api/settings?event_id=" + encodeURIComponent(eventId), { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || "Could not load the saved event source");
+    return data as Partial<Settings>;
+  };
+
+  const generateUpdatedEventTranslation = async (locale: string, current: EventTranslation, source: Partial<Settings>,
+    previous: Settings, eventId: string) => {
+    const primary = normalizeLocale(source.event_content_language);
+    if (!primary || locale === primary) throw Error("Save the event's original language first");
+    return syncEventTranslation({
+      source: extractEventContent(source),
+      previousSource: extractEventContent(previous),
+      sourceLanguage: primary,
+      previousLanguage: normalizeLocale(previous.event_content_language),
+      current,
+      translate: async segments => {
+        const response = await apiFetch("/api/events/" + encodeURIComponent(eventId) + "/translate-content", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source: primary, target: locale, segments }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw Error(data.error || "Translation failed");
+        return data.segments;
+      },
+    });
+  };
+
+  const syncSavedEventTranslations = async (source: Partial<Settings>, previous: Settings, eventId: string) => {
+    const primary = normalizeLocale(source.event_content_language);
+    const targets = Object.entries(parseEventLocalizations(previous.event_translations_json))
+      .filter(([locale, record]) => locale !== primary && record.autoUpdate !== false);
+    if (!primary || !targets.length || selectedEventIdRef.current !== eventId) return;
+    const fingerprint = eventContentFingerprint(source);
+    const pending = targets.filter(([, record]) => !record.sourceBlocks ||
+      record.sourceFingerprint !== fingerprint || record.sourceLanguage !== primary);
+    const report = (text: string) => setEventTranslationStatus({ eventId, text });
+    if (!pending.length) {
+      const review = targets.filter(([, record]) => Object.keys(record.suggestions ?? {}).length).map(([locale]) => locale);
+      report(review.length ? "ตรวจคำแปลที่เสนอในภาษา " + review.join(", ") : "คำแปลทุกภาษาเป็นปัจจุบัน");
+      return;
+    }
+    try {
+      const results = await Promise.allSettled(pending.map(async ([locale, record]) =>
+        [locale, await generateUpdatedEventTranslation(locale, record, source, previous, eventId)] as const,
+      ));
+      const updates: Record<string, EventTranslation> = {};
+      const failed: string[] = [];
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") updates[result.value[0]] = result.value[1];
+        else failed.push(pending[index][0]);
+      });
+      if (Object.keys(updates).length) await saveEventTranslationChanges(updates, previous, source, eventId);
+      const review = targets.filter(([locale, record]) =>
+        Object.keys((updates[locale] ?? record).suggestions ?? {}).length).map(([locale]) => locale);
+      report([
+        Object.keys(updates).length ? "อัปเดตคำแปลแล้ว " + Object.keys(updates).join(", ") : "บันทึกต้นฉบับแล้ว",
+        review.length ? "รอตรวจ " + review.join(", ") : "",
+        failed.length ? "อัปเดตไม่สำเร็จ " + failed.join(", ") + " · กดอัปเดตอีกครั้งเพื่อลองใหม่เฉพาะภาษาที่ค้าง" : "",
+      ].filter(Boolean).join(" · "));
+    } catch (error) {
+      report("บันทึกต้นฉบับแล้ว · " + (error instanceof Error ? error.message : "บันทึกคำแปลไม่สำเร็จ"));
+    }
+  };
 
   const saveSettingsSubset = async (keys: Array<keyof Settings>, successLabel: string, sourceSettings?: Settings) => {
     setSaving(true);
@@ -7101,11 +7209,12 @@ export default function App() {
         const data = await res.json().catch(() => ({}));
         throw new Error(data?.error || "Failed to save settings");
       }
-      setSettings(normalized);
-      setSavedSettings((prev) => ({
-        ...prev,
-        ...(Object.fromEntries(keys.map((key) => [key, normalized[key]])) as Partial<Settings>),
+      if (selectedEventIdRef.current !== selectedEventId) return true;
+      setSettings(current => ({
+        ...current,
+        ...Object.fromEntries(keys.filter(key => current[key] === (sourceSettings || settings)[key]).map(key => [key, normalized[key]])),
       }));
+      setSavedSettings((prev) => ({ ...prev, ...payload }));
       setSettingsMessage(successLabel);
       window.setTimeout(() => setSettingsMessage(""), 2500);
       return true;
@@ -7119,6 +7228,10 @@ export default function App() {
   };
 
   const saveEventDetails = async () => {
+    if (settings.event_schedule_json && !parseEventSchedule(settings.event_schedule_json)) {
+      setSettingsMessage("ตรวจเวลาเริ่ม–สิ้นสุดและวันที่ข้อยกเว้นในปฏิทินรอบกิจกรรม");
+      return false;
+    }
     if (timingInfo.registrationStatus === "invalid") {
       setSettingsMessage("Close Date must be later than or equal to Open Date");
       return false;
@@ -7142,6 +7255,24 @@ export default function App() {
       await fetchEvents();
     }
     return true;
+  };
+
+  const saveEventAndUpdateLanguages = async (view: "setup" | "public") => {
+    const eventId = selectedEventId;
+    const previous = savedSettings;
+    setUpdatingEventTranslations(true);
+    setEventTranslationStatus(null);
+    try {
+      const saved = view === "setup" ? await saveEventDetails() : await saveEventPublicPage();
+      if (saved && selectedEventIdRef.current === eventId) {
+        const source = await readSavedEventTranslationSource(eventId);
+        await syncSavedEventTranslations(source, previous, eventId);
+      }
+    } catch (error) {
+      setEventTranslationStatus({ eventId, text: "บันทึกต้นฉบับแล้ว · " + (error instanceof Error ? error.message : "อัปเดตคำแปลไม่สำเร็จ") });
+    } finally {
+      setUpdatingEventTranslations(false);
+    }
   };
 
   const saveEventMailSettings = async () => {
@@ -10780,7 +10911,22 @@ export default function App() {
     return (
       <PublicEventPageScreen
         locale={attendeeLocale}
-        languageControl={attendeeLanguageControl}
+        languageControl={publicEventPage?.event.content_languages?.some(code => code !== "th" && code !== "en")
+          ? <select className="public-page-control rounded-lg border px-2 py-1 text-sm" aria-label="Event language"
+              value={requestedEventLocale} onChange={event => {
+                const locale = event.target.value;
+                if (locale === "th" || locale === "en") {
+                  setAttendeeLocale(locale);
+                  setEventContentLocale(null);
+                } else {
+                  setEventContentLocale({ slug: publicEventSlug, locale });
+                }
+              }}>
+              {[...new Set(["th", "en", ...publicEventPage.event.content_languages])].map(code =>
+                <option key={code} value={code}>{displayEventLanguage(code)}</option>,
+              )}
+            </select>
+          : attendeeLanguageControl}
         themeControl={<AttendeeThemeSelect locale={attendeeLocale} mode={attendeeTheme} onChange={setAttendeeTheme} />}
         page={publicEventPage}
         loading={publicEventLoading}
@@ -10963,14 +11109,21 @@ export default function App() {
               getRegistrationAvailabilityLabel={getRegistrationAvailabilityLabel}
               eventSetupDirty={eventSetupDirty}
               saveEventDetails={saveEventDetails}
-              saveEventLocalization={async (patch) => {
-                const eventId=selectedEventId;
-                const response=await apiFetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...patch,event_id:eventId})});
-                if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||"Could not save translation");}
-                if(selectedEventIdRef.current!==eventId)return;
-                setSettings(current=>({...current,...patch}));
-                setSavedSettings(current=>({...current,...patch}));
+              saveEventLocalization={saveEventTranslationChanges}
+              syncEventLocalization={async (locale, current) => {
+                const eventId = selectedEventId;
+                const source = await readSavedEventTranslationSource(eventId);
+                const next = await generateUpdatedEventTranslation(locale, current, source, savedSettings, eventId);
+                await saveEventTranslationChanges({ [locale]: next }, savedSettings, source, eventId);
               }}
+              savedEventContentLanguage={savedSettings.event_content_language}
+              translationDrafts={eventTranslationDrafts[selectedEventId] ?? {}}
+              updateTranslationDrafts={update => setEventTranslationDrafts(previous => ({
+                ...previous, [selectedEventId]: update(previous[selectedEventId] ?? {}),
+              }))}
+              saveEventAndUpdateLanguages={saveEventAndUpdateLanguages}
+              updatingEventTranslations={updatingEventTranslations}
+              eventTranslationStatus={eventTranslationStatus?.eventId === selectedEventId ? eventTranslationStatus.text : ""}
               saving={saving}
               handleUpdateEvent={handleUpdateEvent}
               handleEnableWebRegistration={handleEnableWebRegistration}

@@ -496,6 +496,7 @@ export function PublicEventPage({
                   <div className="surface-tile min-w-0 break-words rounded-xl px-2.5 py-2">
                     <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">{locale === "th" ? "วันและเวลา" : "Date & Time"}</p>
                     <p className="mt-1 text-sm font-semibold text-slate-900">{page.event.date_label}</p>
+                    {page.event.schedule_notices?.map(notice => <p key={notice} className="mt-1 text-xs font-medium text-amber-800">{notice}</p>)}
                     <p className="mt-1 text-xs text-slate-500">{page.event.timezone}</p>
                   </div>
                   <div className="surface-tile min-w-0 break-words rounded-xl px-2.5 py-2">
