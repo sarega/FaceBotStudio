@@ -81,7 +81,10 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
           appendFileSync(${JSON.stringify(sentEmail)}, options.body + "\\n");
           return Promise.resolve(Response.json({ id: "fixture-email" }));
         }
-        if (String(input) !== "https://openrouter.ai/api/v1/chat/completions") return fetch(input, options);
+        if (String(input) !== "https://openrouter.ai/api/v1/chat/completions") {
+          if (new URL(String(input)).origin === ${JSON.stringify(origin)}) return fetch(input, options);
+          return Promise.reject(new Error("Unexpected network request from the isolated payment fixture"));
+        }
         const request = JSON.parse(options.body);
         if (request.provider?.zdr !== true || request.provider?.data_collection !== "deny" ||
             !request.messages[0].content[1].image_url.url.startsWith("data:image/")) {

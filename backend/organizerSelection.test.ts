@@ -1,16 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import puppeteer from "puppeteer";
 import { SqliteAppDatabase } from "./db/sqliteAdapter";
 import { hashSessionToken } from "./auth";
 
 test("organizer create, switch, reload and permission workflow", { timeout: 60000 }, async () => {
-  const dir = await mkdtemp(join(tmpdir(), "meetrix-organizer-"));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "meetrix-organizer-")));
+  for (const entry of ["index.html", "package.json", "src", "backend", "public"]) {
+    await cp(resolve(entry), join(dir, entry), { recursive: true });
+  }
+  const dependencies = await realpath(resolve("node_modules"));
+  await symlink(dependencies, join(dir, "node_modules"), "junction");
+  await cp(resolve("vite.config.ts"), join(dir, "vite.base.config.ts"));
+  await writeFile(join(dir, "vite.config.ts"), `
+    import base from "./vite.base.config";
+    export default (mode) => {
+      const config = base(mode);
+      return {
+        ...config,
+        cacheDir: ".fixture-vite",
+        server: { ...config.server, fs: { allow: ${JSON.stringify([dir, dependencies])} } },
+      };
+    };
+  `);
+  const socket = createServer().listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const port = (socket.address() as { port: number }).port;
+  await new Promise<void>(done => socket.close(() => done()));
+  const origin = `http://127.0.0.1:${port}`;
   const db = new SqliteAppDatabase(join(dir, "test.db"));
   await db.initialize();
   for (const role of ["owner", "viewer"] as const) {
@@ -24,22 +49,31 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
   raw.close();
   const foreign = await db.createOrganizerProfile("other-org", { name: "Foreign" });
   const foreignEvent = await db.createEvent({ name: "Foreign event", organizer_id: "other-org" });
-  const child = spawn(process.execPath, ["--import", "tsx", "server.ts"], {
-    env: { ...process.env, NODE_ENV: "development", APP_RUNTIME: "web", DB_PATH: join(dir, "test.db"), DATABASE_URL: "", REDIS_URL: "", PORT: "3197" },
-    stdio: "ignore",
+  const child = spawn(process.execPath, ["--import", resolve("node_modules/tsx/dist/loader.mjs"), resolve("server.ts")], {
+    cwd: dir,
+    env: {
+      PATH: process.env.PATH, NODE_ENV: "development", APP_RUNTIME: "web", DB_PATH: join(dir, "test.db"),
+      PUBLIC_UPLOADS_DIR: join(dir, "uploads"), PORT: String(port), APP_URL: origin, DISABLE_HMR: "true",
+    },
+    stdio: ["ignore", "ignore", "inherit"],
   });
+  const exited = once(child, "exit");
   const request = async (path: string, body?: object, role = "owner") => {
-    const res = await fetch(`http://localhost:3197${path}`, {
+    const res = await fetch(origin + path, {
       method: body ? "POST" : "GET",
-      headers: { Cookie: `fbs_session=test-${role}; fbs_csrf=test`, Origin: "http://localhost:3197", "x-csrf-token": "test", "Content-Type": "application/json" },
+      headers: { Cookie: `fbs_session=test-${role}; fbs_csrf=test`, Origin: origin, "x-csrf-token": "test", "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
     return { status: res.status, data: await res.json() };
   };
   try {
-    for (let i = 0; i < 100; i++) {
-      try { await fetch("http://localhost:3197/api/health"); break; } catch { await new Promise((resolve) => setTimeout(resolve, 200)); }
+    let ready = false;
+    for (let i = 0; i < 100 && child.exitCode === null; i++) {
+      const response = await fetch(origin + "/api/health").catch(() => null);
+      if (response?.ok) { ready = true; break; }
+      await delay(150);
     }
+    assert.ok(ready, "isolated browser fixture did not start");
     const directory = await request("/api/organizers");
     assert.equal(directory.status, 200);
     assert.ok(directory.data.some((p: { id: string }) => p.id === second.id));
@@ -68,15 +102,23 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
     const browser = await puppeteer.launch({ headless: true });
     try {
       const page = await browser.newPage();
+      await page.setRequestInterception(true);
+      page.on("request", request => {
+        const url = new URL(request.url());
+        if (url.origin === origin || url.protocol === "data:" || url.protocol === "blob:") {
+          return request.continue();
+        }
+        return request.abort();
+      });
       await page.setViewport({ width: 1440, height: 1000 });
       page.on("dialog", (dialog) => void dialog.accept());
-      await page.setCookie({ name: "fbs_session", value: "test-owner", url: "http://localhost:3197" });
+      await page.setCookie({ name: "fbs_session", value: "test-owner", url: origin });
       await page.evaluateOnNewDocument((id) => {
         sessionStorage.setItem("facebotstudio-workspace-session-v1", JSON.stringify({
           eventId: id, activeTab: "event", eventWorkspaceView: "setup",
         }));
       }, eventId);
-      await page.goto("http://localhost:3197", { waitUntil: "networkidle0" });
+      await page.goto(origin, { waitUntil: "networkidle0" });
       await page.waitForSelector('select[aria-label="Event organizer"]');
       const choices = await page.$eval('select[aria-label="Event organizer"]', (select) => Array.from((select as HTMLSelectElement).options, (option) => option.value));
       assert.ok(choices.includes(first.id));
@@ -108,7 +150,7 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
     } finally { await browser.close(); }
   } finally {
     child.kill("SIGTERM");
-    await new Promise((resolve) => child.once("exit", resolve));
+    await exited;
     await db.close();
     await rm(dir, { recursive: true, force: true });
   }

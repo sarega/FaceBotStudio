@@ -12,8 +12,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit",
-    "postinstall": "PUPPETEER_CACHE_DIR=.puppeteer-cache PUPPETEER_SKIP_DOWNLOAD=false node node_modules/puppeteer/install.mjs"
+    "lint": "eslint server.ts backend src scripts --max-warnings 0",
+    "postinstall": "PUPPETEER_CACHE_DIR=.puppeteer-cache PUPPETEER_SKIP_DOWNLOAD=false node node_modules/puppeteer/install.mjs",
+    "test": "node scripts/test.mjs all",
+    "test:unit": "node scripts/test.mjs unit",
+    "test:integration": "node scripts/test.mjs integration",
+    "test:postgres": "node scripts/test.mjs postgres",
+    "test:coverage": "node scripts/test.mjs all --coverage",
+    "typecheck": "tsc --noEmit"
   },
   "puppeteer": {
     "cacheDirectory": ".puppeteer-cache"
@@ -57,7 +63,11 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.2.17",
     "@types/sanitize-html": "^2.16.1",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
     "autoprefixer": "^10.4.21",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"

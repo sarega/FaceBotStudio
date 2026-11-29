@@ -5,7 +5,7 @@ Branch `perf/phase01-polling`. Baseline and verified remote main on 2026-11-30 (
 | Phase | Status | Evidence or next action |
 | --- | --- | --- |
 | 01 | Local acceptance checks passed | Polling policy, request ordering, Chrome regression, TypeScript, build. See checkpoint below. |
-| 03 | Pending | Establish offline npm gates, clean CI, disposable PostgreSQL jobs and coverage. |
+| 03 | Local acceptance checks passed | npm gates, test-only CI, verified disposable PostgreSQL 16 run and coverage baseline. |
 | 02 | Pending | Review model precedence, delegated access, shared provider calls and historical usage. |
 | 04 | Pending | Map route dependencies and extract cohesive backend domains. |
 | 05 | Pending | Measure App state and effects, then extract ownership by workflow. |
@@ -47,3 +47,40 @@ Deterministic 60-second mock counters in `src/lib/workspacePolling.test.ts`. Leg
 - `npm run lint` (TypeScript) and `npm run build` passed. Vite's largest entry chunk measured 856.73 kB minified, 220.20 kB gzip. The existing chunk-size warning remains.
 - Mock counts measure scheduling. Production traffic and Railway load remain unmeasured. Chrome covered the existing browser regression suite. The polling scenarios and scope-switch timing were verified with deterministic tests and source review. Physical desktop notification delivery remains unverified.
 - Roll back by reverting the local Phase 01 polling checkpoint. The next phase uses the existing isolated SQLite and browser fixtures and adds explicit PostgreSQL fixture provisioning for CI.
+
+## Phase 03 checkpoint — 2026-11-30
+
+Base `dedf53d`. Added `scripts/test.mjs`, ESLint configuration and a read-only GitHub Actions quality workflow. Updated the organizer integration fixture to use a temporary app root, a loopback port, a disposable SQLite database and uploads directory, and only explicit child environment values. Browser page requests are limited to the fixture. The HTTP payment fixture mocks email and slip vision and rejects unexpected non-fixture fetches.
+
+### Running the gates
+
+Use Node 24 and `npm ci`. The install downloads the Chrome version configured by Puppeteer. To use an installed browser, set `PUPPETEER_EXECUTABLE_PATH` to its executable. The two browser test files are part of the integration gate. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` before a checkpoint.
+
+| Command | Contents |
+| --- | --- |
+| `npm test` | All discovered TypeScript regression files under `backend` and `src`. Three PostgreSQL checks skip explicitly. |
+| `npm run test:unit` | Pure logic and mock-based tests outside the database and browser suites. |
+| `npm run test:integration` | SQLite, HTTP and Chrome suites with optional PostgreSQL checks reported as skips. |
+| `npm run test:coverage` | Default suite with Node's line, branch and function coverage for loaded modules. |
+| `npm run test:postgres` | PostgreSQL migrations, paid concurrency and staff credentials on disposable databases. |
+
+For PostgreSQL, provision three empty local databases named `paid_registration_test`, `paid_registration_fresh_test` and `staff_email_test`. Provide their loopback URLs as `PAID_TEST_POSTGRES_URL`, `PAID_TEST_POSTGRES_FRESH_URL` and `STAFF_TEST_POSTGRES_URL`, respectively. Use new disposable databases for each run. The runner rejects missing or non-loopback URLs, wrong names and query overrides. The CI PostgreSQL service creates these databases for each job. The default gate omits those URLs and does not inherit application or provider credentials.
+
+ESLint checks Hook order, unreachable statements and duplicate switch labels across TypeScript. Typed floating-promise checks start with the polling scheduler and fetch-timeout implementation. Expand typed rules as individual modules move out of the monolith. Workflow runner configuration follows [GitHub's PostgreSQL service documentation](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers). Typed linting follows [typescript-eslint's configuration documentation](https://typescript-eslint.io/getting-started/typed-linting/).
+
+### Critical-domain regression inventory
+
+| Domain | Existing evidence and next coverage target |
+| --- | --- |
+| Payments and bookings | HTTP and adapter suites cover duplicate proofs/bookings, approval, corrections, group holds, capacity, credits/refunds, surplus, and admission. PostgreSQL checks historical and empty schema migration and concurrent holds. Phase 07 adds parity for more payment and logistics write paths. |
+| Actual attendee exports, rooms and carpools | HTTP/CSV and plan tests cover identity, report filters, privacy, exclusions, and room/car constraints. Phase 06 should run the optional real PDF and QR paths. |
+| Scope, customer access, staff sessions | HTTP, event assignments, organizer browser, customer auth and staff email tests exercise denied cross-event/cross-organizer requests and session purpose, expiry and one-time use. Phase 02 adds AI delegation and revocation. |
+| Notifications, calendar and localization | Outbox, notification state, schedule, recurring calendar and translation tests cover deduplication and stale drafts. Physical desktop delivery is still separate acceptance. |
+| AI usage and Agent approvals | Agent grounding/inspection, outreach confirmation and autonomous schedules have focused tests. Shared usage accounting, retries, missing costs and scoped access remain Phase 02 targets. |
+
+### Results and rollback
+
+- Unit gate passed 115 tests. Default coverage gate passed 164 of 167 with three PostgreSQL skips. Loaded-module baseline measured 52.25% lines, 68.38% branches and 49.43% functions. This does not include browser-side V8 coverage. There is no global threshold.
+- A disposable PostgreSQL 16 cluster run passed 5 tests including the three PostgreSQL-only cases and stopped cleanly. No persisted application database or provider was used.
+- ESLint, TypeScript, clean install and build passed locally. The existing Vite large-chunk warning persists. The workflow is committed locally, so hosted CI has not run.
+- Revert the Phase 03 checkpoint to remove the test runner, lint and CI configuration. Continue with Phase 02 provider and model inventory.
