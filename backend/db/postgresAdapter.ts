@@ -4334,6 +4334,14 @@ export class PostgresAppDatabase implements AppDatabase {
     );
   }
 
+  async getLlmUsageDetails(){
+    const daily = (await this.pool.query<Record<string,unknown>>(`SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok','YYYY-MM-DD') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 31`)).rows;
+    const monthly = (await this.pool.query<Record<string,unknown>>(`SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok','YYYY-MM') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 12`)).rows;
+    const sources = (await this.pool.query<Record<string,unknown>>(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY source ORDER BY estimated_cost_usd DESC`)).rows;
+    const recent = (await this.pool.query<Record<string,unknown>>(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,estimated_cost_usd,created_at FROM llm_usage_events ORDER BY created_at DESC,id DESC LIMIT 100`)).rows;
+    return {daily,monthly,sources,recent};
+  }
+
   async getLlmUsageSummary(eventId?: string) {
     const overallResult = await this.pool.query<Record<string, unknown>>(
       `SELECT

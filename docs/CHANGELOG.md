@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.43 - 2026-11-29
+
+- Add AI Management to Settings Center, restricted to platform owner and explicitly authorized unrestricted administrators.
+- Display OpenRouter account credits, recorded input/output tokens, usage by model and source, daily/monthly trends and recent usage.
+- Centralize default, agent, slip, translation and event model assignments. Keep API credentials in server environment variables.
+- Capture usage from slip scanning and event translation.
+
 ## 0.11.42 - 2026-11-29
 
 - Update selected event translations together and reuse unchanged fields and description paragraphs.

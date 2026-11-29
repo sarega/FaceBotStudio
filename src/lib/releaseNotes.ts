@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.43",date:"2026-11-29",title:"AI Management Center",features:["Owner-only AI management with explicit admin access","OpenRouter credit balance and token usage","Daily and monthly usage, model and function breakdown","Centralized model assignments"]},
   {version:"0.11.42",date:"2026-11-29",title:"Event calendar, translations and Admin Agent",features:["Update selected translations while preserving manual edits","Set weekly sessions with cancellations and rescheduling","Keep Admin Agent in a floating window","Verify event dates and attendee answers against Jad108"]},
   {version:"0.11.41",date:"2026-11-28",title:"One-click slip reconciliation",features:["Scan all stored slips automatically","Progress, stop and resume","Only show date and amount exceptions","Confirm selected corrections in bulk"]},
   {version:"0.11.40",date:"2026-11-28",title:"Slip date reconciliation",features:["Verify transfer date before approval","Scan stored slips in batches","Audited historical date corrections","Transfer-date PDF and CSV reports"]},

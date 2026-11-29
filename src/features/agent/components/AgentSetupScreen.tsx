@@ -176,14 +176,8 @@ export function AgentSetupScreen({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Agent Model Override</label>
-                <input
-                  value={settings.admin_agent_model}
-                  onChange={(event) => onSettingsChange({ ...settings, admin_agent_model: event.target.value })}
-                  disabled={!canEditSettings}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-violet-500"
-                  placeholder="Blank = use event/global model"
-                />
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Agent Model</label>
+                <p className="text-sm break-all">{settings.admin_agent_model||"Inherit default"}</p><p className="text-xs text-slate-500">Settings Center → AI Management</p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Default Event ID (External)</label>

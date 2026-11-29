@@ -4892,6 +4892,14 @@ export class SqliteAppDatabase implements AppDatabase {
     );
   }
 
+  async getLlmUsageDetails(){
+    const daily = this.db.prepare(`SELECT strftime('%Y-%m-%d',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 31`).all() as Record<string,unknown>[];
+    const monthly = this.db.prepare(`SELECT strftime('%Y-%m',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 12`).all() as Record<string,unknown>[];
+    const sources = this.db.prepare(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY source ORDER BY estimated_cost_usd DESC`).all() as Record<string,unknown>[];
+    const recent = this.db.prepare(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,estimated_cost_usd,created_at FROM llm_usage_events ORDER BY created_at DESC,id DESC LIMIT 100`).all() as Record<string,unknown>[];
+    return {daily,monthly,sources,recent};
+  }
+
   async getLlmUsageSummary(eventId?: string) {
     const overallRow = this.db.prepare(
       `SELECT

@@ -1,3 +1,4 @@
+import { AIManagement } from "./AIManagement";
 import { StaffProfileCard } from "./StaffProfileCard";
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
@@ -180,7 +181,9 @@ export function SettingsScreen({
   webhookSettingsDirty,
   onSaveWebhookSettings,
 }: SettingsScreenProps) {
-  const [section, setSection] = useState<"general" | "bot" | "system">("general");
+  const [section, setSection] = useState<"general" | "bot" | "system" | "ai">("general");
+  const [aiAccess,setAiAccess]=useState(false);
+  useEffect(()=>{let active=true;setAiAccess(false);if(authUser)void apiFetch("/api/ai-management/access").then(r=>r.ok?r.json():{allowed:false}).then(d=>{if(active)setAiAccess(d.allowed===true);}).catch(()=>{});return()=>{active=false;};},[authUser?.id]);
   const [preferences, setPreferences] = useState({ language, timezone: userTimezone });
   const [preferencesSaving, setPreferencesSaving] = useState(false);
   const [preferencesMessage, setPreferencesMessage] = useState("");
@@ -259,12 +262,14 @@ export function SettingsScreen({
       <div className="surface-panel rounded-2xl p-2">
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <button type="button" onClick={() => setSection("general")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "general" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.profile", "My profile")}</button>
+          {aiAccess&&<button type="button" onClick={()=>setSection("ai")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section==="ai"?"bg-blue-600 text-white":"text-slate-600 hover:bg-slate-100"}`}>AI Management</button>}
           {canEditSettings && <button type="button" onClick={() => setSection("bot")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "bot" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.bot", "Bot & Channels")}</button>}
           {(!isAdmin || section === "system") && <button type="button" onClick={() => setSection("system")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "system" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.system", "Version & Updates")}</button>}
           {!isAdmin && canManageUsers && <button type="button" onClick={onOpenTeamAccess} className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">{label("settings.access", "Admin & Access")}</button>}
         </div>
       </div>
 
+      {section==="ai"&&aiAccess&&<AIManagement apiFetch={apiFetch} language={language} llmModels={llmModels}/>}
       {section === "general" && (
         <div className="grid items-start gap-4 xl:grid-cols-2">
           {authUser && <StaffProfileCard key={authUser.id} user={authUser} language={language} timezone={userTimezone}
@@ -378,143 +383,7 @@ export function SettingsScreen({
                   </InlineWarning>
                 </div>
 
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-bold uppercase text-slate-500">Organization Default Model</label>
-                    <HelpPopover label="Open note for Organization Default Model">
-                      Keep one stable default model here unless an event has a real reason to override it.
-                    </HelpPopover>
-                  </div>
-                  <select
-                    value={settings.global_llm_model}
-                    onChange={(event) => onSettingsChange({ ...settings, global_llm_model: event.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="google/gemini-3-flash-preview">google/gemini-3-flash-preview (recommended)</option>
-                    <option value="openrouter/auto">openrouter/auto</option>
-                    {llmModels.map((model) => (
-                      <option key={`global-${model.id}`} value={model.id}>
-                        {model.id}
-                        {model.context_length ? ` (${model.context_length.toLocaleString()} ctx)` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="surface-subpanel space-y-3 rounded-2xl p-3.5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Selected Event Override</p>
-                      <HelpPopover label="Open note for Selected Event Override">
-                        Use an event override only when the selected workspace truly needs a different model than the organization default. Event-specific instructions still belong in Context or Event Setup, not here.
-                      </HelpPopover>
-                    </div>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {selectedEvent
-                        ? `${selectedEvent.name} only needs an override when the default model is genuinely not a fit.`
-                        : "Select an event to manage overrides."}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge tone={settings.llm_model ? "amber" : "neutral"}>
-                      {settings.llm_model ? "Override active" : "Using org default"}
-                    </StatusBadge>
-                    {selectedEventUsesCustomModel && <StatusBadge tone="blue">Custom ID</StatusBadge>}
-                    {!selectedEventUsesCustomModel && (
-                      <ActionButton
-                        onClick={() => setShowCustomModelInput((current) => !current)}
-                        tone="neutral"
-                        className="px-3 text-sm"
-                      >
-                        {showCustomModelInput ? "Hide Custom ID" : "Custom Model ID"}
-                      </ActionButton>
-                    )}
-                    {settings.llm_model && (
-                      <ActionButton
-                        onClick={() => {
-                          setShowCustomModelInput(false);
-                          onSettingsChange({ ...settings, llm_model: "" });
-                        }}
-                        tone="neutral"
-                        className="px-3 text-sm"
-                      >
-                        Reset to default
-                      </ActionButton>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-                  <div>
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <label className="block text-xs font-bold uppercase text-slate-500">Override Model</label>
-                      <HelpPopover label="Open note for Preset Override Model">
-                        Set an event override only when this workspace truly needs different model behavior than the organization default.
-                      </HelpPopover>
-                    </div>
-                    <select
-                      value={selectedEventOverrideSelectValue}
-                      onChange={(event) => {
-                        const nextValue = event.target.value;
-                        if (nextValue === "__custom__") {
-                          setShowCustomModelInput(true);
-                          if (!selectedEventUsesCustomModel) {
-                            onSettingsChange({ ...settings, llm_model: "" });
-                          }
-                          return;
-                        }
-
-                        setShowCustomModelInput(false);
-                        onSettingsChange({ ...settings, llm_model: nextValue });
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="">Use organization default model</option>
-                      <option value="google/gemini-3-flash-preview">google/gemini-3-flash-preview</option>
-                      <option value="openrouter/auto">openrouter/auto</option>
-                      {llmModels.map((model) => (
-                        <option key={`event-${model.id}`} value={model.id}>
-                          {model.id}
-                          {model.context_length ? ` (${model.context_length.toLocaleString()} ctx)` : ""}
-                        </option>
-                      ))}
-                      <option value="__custom__">Use custom model ID below</option>
-                    </select>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Keep this empty unless the selected event must break from the organization default.
-                    </p>
-                  </div>
-
-                  <StatusLine
-                    className="lg:justify-self-end"
-                    items={[
-                      selectedEvent ? "Saved on selected event" : null,
-                      customModelInputVisible ? "Advanced visible" : null,
-                    ]}
-                  />
-                </div>
-
-                {customModelInputVisible && (
-                  <div className="border-t border-slate-200 pt-3">
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <label className="block text-xs font-bold uppercase text-slate-500">Advanced: Custom Model ID</label>
-                      <HelpPopover label="Open note for Advanced Custom Model ID">
-                        Leave this blank to inherit the organization default. When filled, only the selected event uses this specific model ID.
-                      </HelpPopover>
-                    </div>
-                    <input
-                      value={selectedEventUsesCustomModel ? settings.llm_model : ""}
-                      onChange={(event) => onSettingsChange({ ...settings, llm_model: event.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                      placeholder="Paste a specific event model ID if needed."
-                    />
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Only needed when the required model is not in the preset list above.
-                    </p>
-                  </div>
-                )}
+                <p className="text-sm text-slate-500">Model selection: Settings Center → AI Management.</p>
               </div>
 
               {llmModelsError && <p className="text-xs text-rose-600">{llmModelsError}</p>}

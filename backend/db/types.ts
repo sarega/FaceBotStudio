@@ -1341,6 +1341,7 @@ export interface AppDatabase {
   listAuditLogs(limit: number): Promise<AuditLogRow[]>;
   recordLlmUsage(entry: RecordLlmUsageInput): Promise<void>;
   getLlmUsageSummary(eventId?: string): Promise<LlmUsageSummaryRow>;
+  getLlmUsageDetails(): Promise<{daily:Record<string,unknown>[];monthly:Record<string,unknown>[];sources:Record<string,unknown>[];recent:Record<string,unknown>[]}>;
   listCheckinSessions(eventId: string): Promise<CheckinSessionRow[]>;
   createCheckinSession(input: CreateCheckinSessionInput): Promise<CheckinSessionRow>;
   getCheckinSessionByTokenHash(tokenHash: string): Promise<CheckinSessionRow | undefined>;
