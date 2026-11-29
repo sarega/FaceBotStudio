@@ -6,6 +6,9 @@
 - Preserve manually edited translations and show proposed updates for review when the original changes.
 - Set weekly session times and dated cancellations or reschedules for campaigns and recurring events. The public event page and event bot use the same calendar.
 - Verify weekdays against explicit dates and compute relative dates in the event's time zone before the bot replies.
+- Keep Admin Agent available in a movable, resizable window that can be minimized without interrupting its work.
+- Recheck event dates, current event status, and attendee records against Meetrix on every relevant request. Use the paid roster and payment summary for paid events.
+- Keep answers to date, venue, and status questions focused. Ask for clarification when the current event or an attendee cannot be verified.
 
 ## 0.11.41 - 2026-11-28
 

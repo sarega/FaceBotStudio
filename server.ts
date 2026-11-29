@@ -128,15 +128,17 @@ import {
   renderCustomerAccountEmail,
 } from "./backend/customerAuth";
 import {
+  formatInTimeZone,
   formatStoredDateForDisplay,
   formatStoredDateRangeForDisplay,
   getEventState,
   normalizeTimeZone,
   type RegistrationWindowState,
 } from "./backend/datetime";
-import { buildEventChatCalendar } from "./backend/eventChatCalendar";
+import { adminAgentUnavailableReply, adminAgentVerifiedTarget, inferAdminAgentEventQuestion, inferAdminAgentReadFollowup, type VerifiedAgentEventFocus } from "./backend/adminAgentGrounding";
+import { answerCalendarWeekdayQuestion, buildEventChatCalendar } from "./backend/eventChatCalendar";
 import { buildEventScheduleFacts, describePublicSchedule } from "./backend/eventSchedule";
-import { parseEventSchedule } from "./src/lib/eventSchedule";
+import { getEventSchedule, getEventSessions, getScheduleClock, isScheduleDate, parseEventSchedule } from "./src/lib/eventSchedule";
 import { getEmailConfig, logEmailStartupDiagnostics } from "./backend/email/config";
 import { sendProviderEmail } from "./backend/email/provider";
 import { sendTransactionalEmail } from "./backend/email/service";
@@ -192,7 +194,7 @@ import {
 import { buildEventLocationSummary, formatEventLocationCompact, resolveEventMapUrl } from "./src/lib/eventLocation";
 import { createPrivateMediaToken, verifyPrivateMediaToken, type PrivateMediaScope } from "./backend/privateMediaAccess";
 import { verifyTicketAccessToken, type TicketImageFormat } from "./backend/ticketAccess";
-import { resolveEnglishPublicSlug, resolvePublicSummary, sanitizeEnglishSlugInput } from "./src/lib/publicEventPage";
+import { buildPublicAutoSummary, resolveEnglishPublicSlug, resolvePublicSummary, sanitizeEnglishSlugInput } from "./src/lib/publicEventPage";
 import { parsePublicSponsorEntries, resolvePublicBrandMode, resolvePublicThemeColor } from "./src/lib/publicEventPageBranding";
 import { parsePublicEventSections, parsePublicSpeakerEntries } from "./src/lib/publicEventPageLayout";
 import { normalizePublicExternalTicketUrl, resolvePublicCatalogAvailability } from "./backend/publicCatalog";
@@ -501,6 +503,7 @@ const pendingCancellationIntents = new Map<string, PendingCancellationIntent>();
 const ADMIN_AGENT_SHARED_HISTORY_MAX_MESSAGES = 120;
 const ADMIN_AGENT_SHARED_HISTORY_DEFAULT_SCOPE = "global";
 const adminAgentSharedHistoryByScope = new Map<string, ChatHistoryMessage[]>();
+const adminAgentVerifiedEventByScope = new Map<string, VerifiedAgentEventFocus>();
 const ADMIN_AGENT_OUTREACH_DRAFT_TTL_MS = 30 * 60 * 1000;
 // ponytail: keep the short-lived confirmation draft in memory; persist per-user if multi-instance handoff is needed.
 const adminAgentPendingOutreachByScope = new Map<string, { draft: AdminAgentOutreachDraft; createdAt: number }>();
@@ -2156,7 +2159,9 @@ function setAdminAgentSharedHistory(scopeKey: string | null | undefined, history
 }
 
 function clearAdminAgentSharedHistory(scopeKey?: string | null) {
-  adminAgentSharedHistoryByScope.delete(normalizeAdminAgentHistoryScopeKey(scopeKey));
+  const key = normalizeAdminAgentHistoryScopeKey(scopeKey);
+  adminAgentSharedHistoryByScope.delete(key);
+  adminAgentVerifiedEventByScope.delete(key);
 }
 
 function mergeAdminAgentSharedHistory(scopeKey: string | null | undefined, incomingHistory: ChatHistoryMessage[] = []) {
@@ -7902,17 +7907,127 @@ function getAdminTimelineActor(row: MessageRow) {
   return "bot";
 }
 
-async function buildAdminAgentEventOverview(eventId: string, includeRecentRegistrations = 5) {
+async function readAdminAgentPaidSummary(eventId: string, organizationId: string) {
+  const summary = await appDb.readPaidEventSummary(eventId, organizationId);
+  if (!summary) throw new Error("ยังตรวจสรุปการลงทะเบียนแบบเสียเงินของงานนี้ไม่ได้ครับ");
+  const cash = new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB" });
+  const received = Number(summary.net_received_minor);
+  const lines = [
+    `ผู้เข้าร่วมที่ยืนยัน ${summary.confirmed_attendees} คน | เช็กอิน ${summary.checked_in_attendees} คน`,
+    `รอชำระ ${summary.awaiting_payment_bookings} การจอง | รอตรวจสลิป ${summary.pending_review_bookings} การจอง | แจ้งเตือนยอดชำระ ${summary.warning_bookings} การจอง`,
+    Number.isFinite(received) ? `ยอดรับสุทธิ ${cash.format(received / 100)}` : "",
+  ];
+  return { summary, reply: lines.filter(Boolean).join("\n") };
+}
+
+async function readAdminAgentPaidRoster(
+  eventId: string, organizationId: string, call: AdminAgentToolCall, rawMessage: string,
+) {
+  const limit = parsePositiveInteger(call.args.limit, call.name === "find_registration" ? 8 : 20, 50);
+  const offset = parseNonNegativeInteger(call.args.offset, 0, 5000);
+  const lookup = buildRegistrationLookupFilters(call.args, rawMessage);
+  const query = normalizeComparableText(lookup.query || call.args.query);
+  const name = normalizeComparableText(lookup.fullName);
+  const reference = normalizeComparableText(call.args.registration_id || call.args.reference || lookup.registrationId);
+  const status = normalizeComparableText(call.args.status || lookup.status);
+  const states = ["registered", "checked-in", "confirmed", "cancelled", "awaiting_payment", "verification_pending", "expired", "payment_exception"];
+  if (lookup.senderId || lookup.fromMs !== null || lookup.toMs !== null || (status && !states.includes(status))) {
+    return { reply: "ตัวกรองนี้ยังใช้กับรายชื่อแบบเสียเงินไม่ได้ครับ ลองระบุชื่อ เลขการจอง หรือสถานะการจอง", result: { event_id: eventId, unsupported_filter: true } };
+  }
+  if (call.name === "find_registration" && !(query || name || reference || lookup.phone || lookup.email || status)) {
+    return { reply: "ระบุชื่อผู้เข้าร่วมหรือเลขการจองที่ต้องการตรวจครับ", result: { event_id: eventId, requires_filter: true } };
+  }
+  const roster = await appDb.listPaidAttendeeRoster(eventId, organizationId, 10001);
+  const matches = roster.filter(row => {
+    const fullName = normalizeComparableText(`${row.first_name ?? ""} ${row.last_name ?? ""}`);
+    const booking = normalizeComparableText(row.booking_reference);
+    const attendee = normalizeComparableText(row.attendee_id);
+    const actualStatus = normalizeComparableText(row.booking_state);
+    const statusMatches = !status || (status === "checked-in" ? Boolean(row.checked_in_ms) && actualStatus === "confirmed" :
+      status === "registered" ? actualStatus === "confirmed" : actualStatus === status);
+    return statusMatches && (!query || fullName.includes(query) || booking.includes(query) || attendee.includes(query)) &&
+      (!name || fullName.includes(name)) && (!reference || booking === reference || attendee === reference) &&
+      (!lookup.phone || normalizeOptionalText(row.attendee_phone).replace(/\D/g, "") === lookup.phone.replace(/\D/g, "")) &&
+      (!lookup.email || normalizeComparableText(row.attendee_email) === lookup.email);
+  });
+  const page = matches.slice(offset, offset + limit).map(row => ({
+    attendee_id: row.attendee_id,
+    full_name: `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim(),
+    booking_reference: row.booking_reference,
+    booking_state: row.booking_state,
+  }));
+  const limited = roster.length >= 10001;
+  return {
+    reply: [
+      page.length ? `รายชื่อที่พบในทะเบียนแบบเสียเงิน ${matches.length}${limited ? "+" : ""} คน` :
+        limited ? "ยังยืนยันผลค้นหาไม่ได้ครับ เพราะตรวจได้เฉพาะส่วนแรกของทะเบียน" : "ไม่พบผู้เข้าร่วมที่ตรงกับเงื่อนไขในหน้านี้ครับ",
+      ...page.map(row => `- ${row.full_name} · ${row.booking_reference} · ${row.booking_state}`),
+      matches.length > offset + limit ? `แสดง ${offset + 1}–${offset + page.length} จากรายการที่พบ` : "",
+    ].filter(Boolean).join("\n"),
+    result: { event_id: eventId, total_matches: matches.length, offset, limit, incomplete: limited, attendees: page },
+  };
+}
+
+async function buildAdminAgentEventOverview(eventId: string, includeRecentRegistrations = 0, readRegistration = false, detail = "overview") {
   const settings = await getSettingsMap(eventId);
   const event = await appDb.getEventById(eventId);
   if (!event) {
     throw new Error(`Event ${eventId} was not found`);
   }
   const state = getEventState(settings);
+  const ended = ["cancelled", "archived", "closed"].includes(event.effective_status);
+  const scheduled = ended ? null : describePublicSchedule(settings, "th", state.now);
+  const start = isScheduleDate((settings.event_date || "").slice(0, 10)) ? settings.event_date : "";
+  const end = isScheduleDate((settings.event_end_date || "").slice(0, 10)) ? settings.event_end_date : "";
+  const dateOnlyLabel = (value: string) => new Intl.DateTimeFormat("th-TH", {
+    timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric",
+  }).format(new Date(value + "T00:00:00Z"));
+  const eventWindow = isScheduleDate(start) || isScheduleDate(end)
+    ? [...new Set([
+        isScheduleDate(start) ? dateOnlyLabel(start) : start && state.eventDate ? formatInTimeZone(state.eventDate, state.timeZone) : "",
+        isScheduleDate(end) ? dateOnlyLabel(end) : end && state.eventEndDate ? formatInTimeZone(state.eventEndDate, state.timeZone) : "",
+      ].filter(Boolean))].join(" – ")
+    : (start && state.eventDate) || (end && state.eventEndDate)
+      ? formatStoredDateRangeForDisplay(start, end, state.timeZone)
+      : "ยังไม่มีวันจัดที่ยืนยันใน Event Setup";
+  const eventName = settings.event_name || event.name;
+  const asOf = "ตรวจจาก Event Setup · " + state.nowLabel + " (" + state.timeZone + ")";
+  if (detail === "location") {
+    const location = formatEventLocationFromSettings(settings, "");
+    const map = resolveEventMapUrlFromSettings(settings);
+    return {
+      reply: [eventName, location || "ยังไม่ได้ระบุสถานที่ใน Event Setup ครับ", map, asOf].filter(Boolean).join("\n"),
+      result: { event_id: eventId, event_name: eventName, location, map_url: map },
+      targetType: "event", targetId: eventId,
+    };
+  }
+  if (detail !== "overview") {
+    const today = getScheduleClock(state.now, state.timeZone).date;
+    const dayOnlyWindow = isScheduleDate(start) || isScheduleDate(end);
+    const status = event.effective_status === "cancelled" ? "งานนี้ถูกยกเลิกแล้วครับ"
+      : event.effective_status === "archived" ? "งานนี้อยู่ในคลังแล้วครับ"
+      : ended || state.eventLifecycle === "past" ||
+          (dayOnlyWindow && Boolean(end || start) && (end || start).slice(0, 10) < today) ? "งานนี้ผ่านไปแล้วครับ"
+      : state.eventLifecycle === "upcoming" ||
+          (dayOnlyWindow && Boolean(start || end) && (start || end).slice(0, 10) > today) ? "งานนี้ยังมาไม่ถึงครับ"
+      : scheduled?.label ?? ((state.eventDate || state.eventEndDate) && state.eventLifecycle === "ongoing"
+          ? "ขณะนี้อยู่ในช่วงจัดงานครับ" : "ยังยืนยันไม่ได้ครับว่างานผ่านไปแล้วหรือยัง");
+    return {
+      reply: [eventName, detail === "status" ? status : ended ? status : "",
+        detail === "status" && scheduled ? "" : scheduled?.label || eventWindow,
+        ...(detail === "schedule" ? scheduled?.notices ?? [] : []), asOf,
+      ].filter(Boolean).join("\n"),
+      result: { event_id: eventId, event_name: eventName, event_date: settings.event_date || "", event_end_date: settings.event_end_date || "", schedule: scheduled },
+      targetType: "event", targetId: eventId,
+    };
+  }
+  const organizationId = getEventOrganizationId(event);
+  const paid = readRegistration && Boolean(await appDb.readPaidMode(eventId));
+  const paidReport = paid ? await readAdminAgentPaidSummary(eventId, organizationId) : null;
   const recentLimit = Math.min(Math.max(0, includeRecentRegistrations), 10);
   const [registrationCountRows, registrations] = await Promise.all([
-    appDb.getRegistrationCountsByEvent(eventId),
-    appDb.listRegistrations(recentLimit, eventId),
+    readRegistration && !paid ? appDb.getRegistrationCountsByEvent(eventId) : [],
+    readRegistration && !paid && recentLimit ? appDb.listRegistrations(recentLimit, eventId) : [],
   ]);
   const registrationCounts = registrationCountRows[0] || {
     event_id: eventId,
@@ -7947,30 +8062,13 @@ async function buildAdminAgentEventOverview(eventId: string, includeRecentRegist
   }));
 
   const summaryLines = [
-    `Event ${event.id}: ${settings.event_name || event.name || "-"}`,
-    `สถานะงาน: ${event.effective_status} | สถานะลงทะเบียน: ${event.registration_availability || state.registrationStatus}`,
-    `เวลา: ${formatStoredDateRangeForDisplay(settings.event_date || "", settings.event_end_date || "", state.timeZone)}`,
-    `สถานที่: ${locationLabel}`,
-    `แผนที่: ${mapUrl || "-"}`,
-    `ลงทะเบียน: ทั้งหมด ${total} | active ${active} | checked-in ${checkedIn} | cancelled ${cancelled}`,
-    `กติกาลงทะเบียน: limit ${registrationLimit ?? "unlimited"} | unique-full-name ${duplicateNameGuard ? "on" : "off"} | เปิด ${registrationStartLabel} | ปิด ${registrationEndLabel}`,
-    `อีเมลยืนยัน: ${confirmationEmailEnabled ? "on" : "off"}`,
-  ];
-  if (locationSummary.venueName) {
-    summaryLines.push(`venue: ${locationSummary.venueName}`);
-  }
-  if (locationSummary.roomDetail) {
-    summaryLines.push(`room: ${locationSummary.roomDetail}`);
-  }
-  if (description) {
-    summaryLines.push(`รายละเอียด: ${truncateText(description, 320)}`);
-  }
-  if (travel) {
-    summaryLines.push(`การเดินทาง: ${truncateText(travel, 320)}`);
-  }
-  if (context) {
-    summaryLines.push(`context: ${truncateText(context, 320)}`);
-  }
+    eventName,
+    scheduled?.label || eventWindow,
+    locationLabel && locationLabel !== "-" ? "สถานที่: " + locationLabel : "",
+    buildPublicAutoSummary(settings.event_public_summary || description, 240),
+  ].filter(Boolean);
+  if (paidReport) summaryLines.push(paidReport.reply);
+  else if (readRegistration) summaryLines.push("ผู้ลงทะเบียน " + active + " คน · เช็กอิน " + checkedIn + " คน");
   if (recent.length > 0) {
     summaryLines.push("รายชื่อล่าสุด:");
     for (const row of recent) {
@@ -7979,7 +8077,7 @@ async function buildAdminAgentEventOverview(eventId: string, includeRecentRegist
   }
 
   return {
-    reply: summaryLines.join("\n"),
+    reply: [...summaryLines, asOf].join("\n"),
     result: {
       event_id: eventId,
       event_name: settings.event_name || event.name || "",
@@ -8013,14 +8111,14 @@ async function buildAdminAgentEventOverview(eventId: string, includeRecentRegist
         enabled: confirmationEmailEnabled,
         subject: normalizeOptionalText(settings.confirmation_email_subject),
       },
-      registration: {
+      ...(paidReport ? { paid_registration: paidReport.summary } : readRegistration ? { registration: {
         total,
         active,
         checked_in: checkedIn,
         cancelled,
         remaining_seats: event.remaining_seats ?? null,
         capacity_limit: event.registration_limit ?? null,
-      },
+      } } : {}),
       recent_registrations: recent,
     },
     targetType: "event",
@@ -8064,6 +8162,7 @@ async function requestAdminAgentPlan(
   settings: Record<string, any>,
   allowedActions: AdminAgentActionName[],
   policy: AdminAgentPolicy,
+  verifiedEventId: string | null,
   usageContext?: LlmUsageContext,
 ): Promise<AdminAgentPlannerResult> {
   if (!process.env.OPENROUTER_API_KEY) {
@@ -8097,7 +8196,12 @@ async function requestAdminAgentPlan(
     policy.searchAllEvents
       ? "Cross-event search and cross-event commands are allowed."
       : "Cross-event search is disabled. Stay within the selected/default event only.",
-    "Use conversation history for follow-up intent; do not ignore prior turns in the same chat session.",
+    "Previous user messages may resolve wording and references only. Never use them as facts or approval to perform a write.",
+    verifiedEventId ? "The server-verified event reference for this conversation is " + verifiedEventId + ". Use this event for follow-up reads unless the latest request clearly names a different event." :
+      "The last event search was ambiguous or had no match. Ask for an event name or ID before a follow-up read.",
+    "For system facts, always call a read tool. Never answer a date, name, status, count, or amount directly from history. The server will return the tool result.",
+    "An event name can be supplied as event_id to a read tool. The server resolves the name against accessible events. Do not invent an ID.",
+    "Use get_event_overview with detail=schedule for event date or time, detail=location for venue, and detail=status when asked if an event has already ended.",
     "When enough information exists, return exactly one tool call.",
     "If required fields are missing, do not call a tool and ask one short clarification question in Thai.",
     "Never invent registration IDs, sender IDs, channel IDs, emails, or counts.",
@@ -8138,7 +8242,7 @@ async function requestAdminAgentPlan(
     "Use resend_ticket only when admin explicitly asks to send ticket to attendee channel; do not use it for admin preview.",
     "If admin says email should be optional for attendee input, do not auto-disable confirmation email. confirmation_email_enabled controls delivery behavior, not whether email field is optional.",
     "Use send_message_to_sender when admin asks to send a custom message to a specific user sender_id.",
-    "Do not call find_registration without at least one attendee filter (registration_id, full_name, sender_id, phone, email, or query).",
+    "Do not call find_registration without at least one attendee filter explicitly mentioned in the latest request (registration_id, full_name, sender_id, phone, email, or query).",
     "When asked to continue a stuck chat, use retry_bot.",
   ].join("\n");
   const plannerPrompt = customPlannerPrompt
@@ -8395,6 +8499,7 @@ async function requestAdminAgentPlan(
               properties: {
                 event_id: { type: "string" },
                 recent_limit: { type: "integer", minimum: 0, maximum: 10 },
+                detail: { type: "string", enum: ["overview", "schedule", "status", "location"] },
               },
             },
           },
@@ -8727,6 +8832,50 @@ async function requestAdminAgentPlan(
   };
 }
 
+async function findCurrentAdminAgentEvents(eventId: string, policy: AdminAgentPolicy, organizationId: string) {
+  const now = new Date();
+  const events = policy.searchAllEvents
+    ? await appDb.listEvents(organizationId || undefined)
+    : [await appDb.getEventById(eventId)];
+  const candidates = (await Promise.all(events.filter(event => event?.effective_status === "active").map(async event => {
+    if (!event || (organizationId && getEventOrganizationId(event) !== organizationId)) return null;
+    const settings = await getSettingsMap(event.id);
+    if (!parseAdminAgentPolicy(settings).readEvent) return null;
+    const state = getEventState(settings, now);
+    if (state.eventLifecycle === "past" || state.eventScheduleStatus === "invalid") return null;
+    const local = getScheduleClock(now, state.timeZone);
+    const recurring = getEventSchedule(settings);
+    const today = recurring ? getEventSessions(recurring, local.date, local.date)
+      .filter(session => session.status !== "cancelled" && session.date === local.date) : [];
+    const scheduled = describePublicSchedule(settings, "th", now);
+    const inProgress = recurring ? today.some(session => session.start <= local.time && local.time < session.end)
+      : state.eventLifecycle === "ongoing" && Boolean(state.eventDate && state.eventEndDate);
+    const startsToday = recurring ? today.some(session => session.start > local.time)
+      : state.eventLifecycle === "upcoming" && Boolean(state.eventDate && getScheduleClock(state.eventDate, state.timeZone).date === local.date);
+    return {
+      id: event.id, name: normalizeOptionalText(settings.event_name) || event.name,
+      date_label: scheduled?.label || (state.eventDate || state.eventEndDate ? state.eventDateLabel : ""),
+      rank: inProgress ? 0 : startsToday ? 1 : 2,
+    };
+  }))).filter(candidate => candidate !== null);
+  const best = Math.min(...candidates.map(candidate => candidate.rank));
+  const matches = candidates.filter(candidate => candidate.rank === best);
+  const only = matches.length === 1 ? matches[0] : undefined;
+  const reply = only
+    ? [best === 0 ? "งานที่กำลังจัดอยู่คือ " + only.name : best === 1 ? "งานที่จัดวันนี้คือ " + only.name : "อีเวนต์ที่เปิดใช้งานอยู่คือ " + only.name,
+      only.date_label || "ยังไม่มีวันจัดที่ยืนยันใน Event Setup ครับ"].join("\n")
+    : matches.length > 1
+      ? [best === 0 ? "ตอนนี้มีหลายงานกำลังจัดอยู่ครับ หมายถึงงานไหน?" : "มีหลายอีเวนต์ที่เปิดใช้งานอยู่ครับ หมายถึงงานไหน?",
+        ...matches.slice(0, 4).map(row => "- " + row.name + (row.date_label ? " · " + row.date_label : "")),
+        matches.length > 4 ? "มีงานอื่นอีก " + (matches.length - 4) + " รายการ" : "",
+      ].filter(Boolean).join("\n")
+      : "ยังไม่พบอีเวนต์ที่เปิดใช้งานในขอบเขตที่คุณดูได้ครับ";
+  return {
+    reply, result: { query: "current", total_matches: matches.length, matches: matches.slice(0, 4) },
+    targetType: only ? "event" : "workspace", targetId: only?.id ?? "events",
+  };
+}
+
 async function executeAdminAgentToolCall(
   eventId: string,
   call: AdminAgentToolCall,
@@ -8734,6 +8883,20 @@ async function executeAdminAgentToolCall(
   options: { policy: AdminAgentPolicy; historyScopeKey?: string | null; actorUserId?: string | null; organizationId?: string | null },
 ) {
   const organizationId = normalizeOptionalText(options.organizationId);
+  if (["find_registration", "list_registrations", "count_registrations", "export_registrations_csv"].includes(call.name) && await appDb.readPaidMode(eventId)) {
+    const event = await appDb.getEventById(eventId);
+    if (!event) throw new Error("ไม่พบอีเวนต์ที่ต้องการตรวจครับ");
+    const org = getEventOrganizationId(event);
+    if (organizationId && org !== organizationId) throw new Error("ไม่พบอีเวนต์ที่ต้องการตรวจครับ");
+    const title = event.name;
+    const checkedAt = formatInTimeZone(new Date(), normalizeTimeZone((await getSettingsMap(eventId)).event_timezone));
+    const paid = call.name === "count_registrations"
+      ? await readAdminAgentPaidSummary(eventId, org).then(report => ({ reply: report.reply, result: { event_id: eventId, paid_registration: report.summary } }))
+      : call.name === "export_registrations_csv"
+        ? { reply: "เปิด Registrations → Export ของอีเวนต์นี้ เพื่อดาวน์โหลดรายชื่อแบบเสียเงินจากทะเบียนจริงครับ", result: { event_id: eventId } }
+        : await readAdminAgentPaidRoster(eventId, org, call, rawMessage);
+    return { ...paid, reply: [title, paid.reply, "ตรวจจากทะเบียนและการชำระเงิน · " + checkedAt].join("\n"), targetType: "event", targetId: eventId };
+  }
   switch (call.name) {
     case "create_event": {
       const eventName = normalizeOptionalText(call.args.name) || normalizeOptionalText(call.args.event_name);
@@ -8909,6 +9072,7 @@ async function executeAdminAgentToolCall(
       };
     }
     case "find_event": {
+      if (call.args.current_only === true) return findCurrentAdminAgentEvents(eventId, options.policy, organizationId);
       const hasExplicitQuery = Object.prototype.hasOwnProperty.call(call.args, "query");
       const query = hasExplicitQuery
         ? normalizeOptionalText(call.args.query)
@@ -8923,7 +9087,13 @@ async function executeAdminAgentToolCall(
       const searchScope = options.policy.searchAllEvents
         ? (organizationId ? { organizationId } : undefined)
         : { eventIds: new Set([eventId]), organizationId };
-      const matches = await searchAdminAgentEvents(query, limit, searchOptions, searchScope);
+      const candidates = await searchAdminAgentEvents(query, query ? Math.max(limit, 2) : limit, searchOptions, searchScope);
+      const normalizedQuery = normalizeComparableText(query);
+      const exactMatches = normalizedQuery
+        ? candidates.filter(candidate => [candidate.id, candidate.slug, candidate.name, candidate.displayName]
+            .some(value => normalizeComparableText(value) === normalizedQuery))
+        : [];
+      const matches = exactMatches.length ? exactMatches : candidates;
       return {
         reply: buildAdminAgentFindEventReply(matches, query, limit),
         result: {
@@ -8934,7 +9104,7 @@ async function executeAdminAgentToolCall(
           },
           total_matches: matches.length,
           limit,
-          matches: matches.map(serializeAdminAgentEvent),
+          matches: matches.slice(0, limit).map(serializeAdminAgentEvent),
         },
         targetType: matches.length === 1 ? "event" : "workspace",
         targetId: matches.length === 1 ? matches[0]!.id : "events",
@@ -9025,8 +9195,10 @@ async function executeAdminAgentToolCall(
       };
     }
     case "get_event_overview": {
-      const recentLimit = parsePositiveInteger(call.args.recent_limit, 5, 10);
-      return buildAdminAgentEventOverview(eventId, recentLimit);
+      const recentLimit = call.source === "rule" || /รายชื่อ|ชื่อผู้ลงทะเบียน|attendee names|recent registrations/iu.test(rawMessage)
+        ? parseNonNegativeInteger(call.args.recent_limit, 0, 10) : 0;
+      const detail = call.args.detail === "schedule" || call.args.detail === "status" || call.args.detail === "location" ? call.args.detail : "overview";
+      return buildAdminAgentEventOverview(eventId, recentLimit, options.policy.readRegistration, detail);
     }
     case "find_registration": {
       const lookup = await findRegistrationsForAdminAction(eventId, call.args, rawMessage, { defaultToRecent: false });
@@ -10033,73 +10205,69 @@ async function runAdminAgentCommand(options: {
       targetId: configured.campaign_id,
     };
   }
-  const ruleToolCall = inferAdminAgentRuleToolCall(message, allowedActionSet);
-  if (ruleToolCall) {
-    const actionUsesEventScope = !new Set<AdminAgentActionName>(["find_event", "search_system", "create_event"]).has(ruleToolCall.name);
-    let executionEventId = scopedEventId;
-    if (actionUsesEventScope) {
-      const actionEventId = normalizeOptionalText(ruleToolCall.args.event_id) || scopedEventId;
-      executionEventId = await resolveAdminAgentEventId(actionEventId, {
-        allowedEventId: scopedEventId,
-        allowCrossEventSearch: policy.searchAllEvents,
-        organizationId,
-      });
-    }
-    const action: AdminAgentToolCall = actionUsesEventScope
-      ? {
-          ...ruleToolCall,
-          args: {
-            ...ruleToolCall.args,
-            event_id: executionEventId,
-          },
-        }
-      : ruleToolCall;
-    const execution = await executeAdminAgentToolCall(executionEventId, action, message, {
-      policy,
-      historyScopeKey,
-      actorUserId: options.actorUserId,
-      organizationId,
-    });
-    appendAdminAgentSharedHistory(historyScopeKey, "user", messageParts.length > 0 ? messageParts : message);
-    appendAdminAgentSharedHistory(historyScopeKey, "model", `[${action.name}] ${execution.reply}`);
-    return {
-      reply: execution.reply,
-      action,
-      result: execution.result as Record<string, unknown>,
-      meta: {
-        model: "rule-based",
-        provider: "rule",
+  const weekdayReply = !hasImageAttachment ? answerCalendarWeekdayQuestion(message) : null;
+  const settingsQuestion = /^(?:(?:ขอ|ช่วย)?(?:แสดง|ดู|อ่าน)|show|display)\s*(?:the\s+)?system prompt(?:\s|$)/iu.test(message);
+  const directReply = weekdayReply || (settingsQuestion
+    ? "ดูข้อความที่ตั้งไว้สำหรับ Admin Agent ได้ที่ Agent Setup → Agent Runtime → Agent System Prompt (Admin) ครับ"
+    : "");
+  if (directReply) {
+    appendAdminAgentSharedHistory(historyScopeKey, "user", message);
+    appendAdminAgentSharedHistory(historyScopeKey, "model", directReply);
+    return { reply: directReply, action: null, result: null, meta: { model: "rule-based", provider: "rule" },
+      eventId: scopedEventId, targetType: "event", targetId: scopedEventId };
+  }
+  const eventQuestion = hasImageAttachment ? null : inferAdminAgentEventQuestion(message);
+  const verifiedTarget = hasCrossEventOverride
+    ? scopedEventId
+    : adminAgentVerifiedTarget(scopedEventId, adminAgentVerifiedEventByScope.get(historyScopeKey));
+  const followup = eventQuestion === "status" ? "get_event_overview" : hasImageAttachment ? null : inferAdminAgentReadFollowup(message);
+  let toolCall = eventQuestion === "current"
+    ? allowedActionSet.has("find_event") ? { name: "find_event", args: { current_only: true }, source: "rule" } as AdminAgentToolCall : null
+    : inferAdminAgentRuleToolCall(message, allowedActionSet);
+  if (!toolCall && followup && verifiedTarget && allowedActionSet.has(followup)) {
+    toolCall = {
+      name: followup,
+      args: {
+        event_id: verifiedTarget,
+        ...(eventQuestion === "status" ? { detail: "status" } :
+          followup === "get_event_overview" && /วัน|เมื่อไหร่|เมื่อไร|โมง|when|date|time/iu.test(message) ? { detail: "schedule" } :
+            followup === "get_event_overview" && /ที่ไหน|where|venue/iu.test(message) ? { detail: "location" } : {}),
       },
-      eventId: actionUsesEventScope ? executionEventId : scopedEventId,
-      targetType: execution.targetType || "event",
-      targetId: execution.targetId || (actionUsesEventScope ? executionEventId : scopedEventId),
+      source: "rule",
     };
   }
 
-  mergeAdminAgentSharedHistory(historyScopeKey, options.history || []);
-  const plannerHistory = getAdminAgentPlannerHistory(historyScopeKey);
-
-  const plan = await requestAdminAgentPlan(
-    message,
-    messageParts.length > 0 ? messageParts : [{ text: message }],
-    plannerHistory,
-    settings,
-    allowedActions,
-    policy,
-    {
-      eventId: scopedEventId,
-      actorUserId: options.actorUserId || null,
-      source: options.source,
-      metadata: {
-        request_event_id: requestedEventId,
-        parsed_event_id: parsedCommand.eventId || requestedEventId,
-        ...options.metadata,
+  let plan: AdminAgentPlannerResult;
+  if (toolCall || followup || eventQuestion) {
+    plan = { toolCall, assistantText: "", meta: { model: "rule-based", provider: "rule" } };
+  } else {
+    mergeAdminAgentSharedHistory(historyScopeKey, options.history || []);
+    // Assistant prose is unverified and never supplied to the planner as evidence.
+    const plannerHistory = getAdminAgentPlannerHistory(historyScopeKey)
+      .filter(turn => turn.role === "user").slice(-3);
+    plan = await requestAdminAgentPlan(
+      message,
+      messageParts.length > 0 ? messageParts : [{ text: message }],
+      plannerHistory,
+      settings,
+      allowedActions,
+      policy,
+      verifiedTarget,
+      {
+        eventId: scopedEventId,
+        actorUserId: options.actorUserId || null,
+        source: options.source,
+        metadata: { request_event_id: requestedEventId, parsed_event_id: parsedCommand.eventId || requestedEventId, ...options.metadata },
       },
-    },
-  );
+    );
+  }
 
   if (!plan.toolCall) {
-    const clarificationReply = plan.assistantText || "ขอรายละเอียดเพิ่มอีกนิด เพื่อให้ผมสั่งงานต่อได้ถูกต้อง";
+    const imageExtraction = hasImageAttachment &&
+      /^(?:ถอดข้อความจาก(?:ภาพ|โปสเตอร์)|สรุป(?:ภาพ|โปสเตอร์)ที่แนบ|extract (?:text|details) from (?:the )?(?:attached )?(?:image|poster))/iu.test(message);
+    const clarificationReply = imageExtraction && plan.assistantText
+      ? "ถอดจากภาพที่แนบ · ยังไม่ได้ตรวจเทียบกับข้อมูลใน Meetrix\n" + plan.assistantText
+      : adminAgentUnavailableReply(message);
     appendAdminAgentSharedHistory(historyScopeKey, "user", messageParts.length > 0 ? messageParts : message);
     appendAdminAgentSharedHistory(historyScopeKey, "model", clarificationReply);
     return {
@@ -10114,40 +10282,70 @@ async function runAdminAgentCommand(options: {
   }
 
   ensureAdminActionAllowed(plan.toolCall.name, allowedActionSet);
-
-  const actionUsesEventScope = !new Set<AdminAgentActionName>(["find_event", "search_system", "create_event"]).has(plan.toolCall.name);
-  let executionEventId = scopedEventId;
-  if (actionUsesEventScope) {
-      const actionEventId = normalizeOptionalText(plan.toolCall.args.event_id);
-      if (actionEventId) {
-        executionEventId = await resolveAdminAgentEventId(actionEventId, {
-          allowedEventId: scopedEventId,
-          allowCrossEventSearch: policy.searchAllEvents,
-          organizationId,
-        });
-      }
+  const actionUsesEventScope = !["find_event", "search_system", "create_event"].includes(plan.toolCall.name);
+  const conversationalRead = ["get_event_overview", "find_registration", "list_registrations", "count_registrations"].includes(plan.toolCall.name);
+  const proposedTarget = normalizeOptionalText(plan.toolCall.args.event_id);
+  const normalizedMessage = normalizeComparableText(message);
+  const targetNamedThisTurn = proposedTarget && normalizedMessage.includes(normalizeComparableText(proposedTarget));
+  const requestedTarget = conversationalRead
+    ? (targetNamedThisTurn ? proposedTarget : verifiedTarget)
+    : proposedTarget || scopedEventId;
+  const plannedArgs = plan.toolCall.args;
+  const personFilters = plan.toolCall.name === "find_registration" && plan.toolCall.source === "llm"
+    ? ["registration_id", "reference", "full_name", "first_name", "last_name", "sender_id", "phone", "email", "query"]
+      .map(key => normalizeComparableText(plannedArgs[key])).filter(Boolean)
+    : null;
+  const unverifiedPerson = personFilters && (!personFilters.length || !personFilters.every(filter => normalizedMessage.includes(filter)));
+  if ((actionUsesEventScope && !requestedTarget) || unverifiedPerson) {
+    return {
+      reply: unverifiedPerson ? "ขอชื่อผู้เข้าร่วมหรือเลขการจองในข้อความนี้ เพื่อให้ผมตรวจจากทะเบียนได้ถูกคนครับ" : adminAgentUnavailableReply(message),
+      action: null, result: null, meta: plan.meta,
+      eventId: scopedEventId, targetType: "event", targetId: scopedEventId,
+    };
   }
-
+  const executionEventId = actionUsesEventScope && requestedTarget
+    ? await resolveAdminAgentEventId(requestedTarget, {
+        allowedEventId: scopedEventId,
+        allowCrossEventSearch: policy.searchAllEvents,
+        organizationId,
+      })
+    : scopedEventId;
   const action: AdminAgentToolCall = actionUsesEventScope
-    ? {
-        ...plan.toolCall,
-        args: {
-          ...plan.toolCall.args,
-          event_id: executionEventId,
-        },
-      }
+    ? { ...plan.toolCall, args: { ...plan.toolCall.args, event_id: executionEventId } }
     : plan.toolCall;
 
+  const executionSettings = executionEventId === scopedEventId ? eventSettings : await getSettingsMap(executionEventId);
+  const executionPolicy = { ...parseAdminAgentPolicy(executionSettings), searchAllEvents: policy.searchAllEvents };
+  ensureAdminActionAllowed(action.name, new Set(getAllowedAdminAgentActions(executionPolicy)));
   const execution = await executeAdminAgentToolCall(executionEventId, action, message, {
-    policy,
+    policy: executionPolicy,
     historyScopeKey,
     actorUserId: options.actorUserId,
     organizationId,
   });
+  if (action.name === "get_event_overview" || action.name === "find_event") {
+    const result = execution.result as { query?: string; total_matches?: number };
+    if (action.name === "get_event_overview" || result.query) {
+      if (adminAgentVerifiedEventByScope.size >= 500 && !adminAgentVerifiedEventByScope.has(historyScopeKey)) {
+        const oldest = adminAgentVerifiedEventByScope.keys().next().value;
+        if (oldest) adminAgentVerifiedEventByScope.delete(oldest);
+      }
+      adminAgentVerifiedEventByScope.set(historyScopeKey, {
+        selectedEventId: requestedEventId,
+        eventId: action.name === "get_event_overview" || result.total_matches === 1 ? execution.targetId : null,
+      });
+    }
+  }
   const webSources = Array.isArray(plan.webSources) ? plan.webSources : [];
-  const executionReply = action.name === "configure_outreach"
+  let executionReply = action.name === "configure_outreach"
     ? appendAdminAgentWebSources(execution.reply, webSources)
     : execution.reply;
+  if (["find_registration", "list_registrations", "count_registrations"].includes(action.name) &&
+      !executionReply.includes("ตรวจจากทะเบียนและการชำระเงิน")) {
+    const checkedEvent = await appDb.getEventById(executionEventId);
+    const verifiedAt = formatInTimeZone(new Date(), normalizeTimeZone(executionSettings.event_timezone));
+    executionReply = [checkedEvent?.name ?? executionEventId, executionReply, "ตรวจจากทะเบียนผู้เข้าร่วม · " + verifiedAt].join("\n");
+  }
   const executionResult = execution.result && typeof execution.result === "object" && webSources.length > 0 && action.name === "configure_outreach"
     ? { ...(execution.result as Record<string, unknown>), web_sources: webSources }
     : execution.result;

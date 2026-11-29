@@ -1,3 +1,4 @@
+import { FloatingAdminAgent, type AdminAgentWindowMode } from "./features/agent/components/FloatingAdminAgent";
 import { parseEventSchedule } from "./lib/eventSchedule";
 import { eventContentFingerprint, eventTextFingerprint, extractEventContent, normalizeLocale, parseEventLocalizations, type EventTranslation, type EventTranslationDrafts, displayEventLanguage } from "./lib/eventLocalization";
 import { syncEventTranslation } from "./lib/eventTranslationSync";
@@ -3376,6 +3377,7 @@ export default function App() {
   const [testPendingImages, setTestPendingImages] = useState<PendingTestImageAttachment[]>([]);
   const [testAttachmentError, setTestAttachmentError] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [adminAgentWindowMode, setAdminAgentWindowMode] = useState<AdminAgentWindowMode>("docked");
   const [adminAgentMessages, setAdminAgentMessages] = useState<AdminAgentChatMessage[]>([]);
   const [adminAgentInputText, setAdminAgentInputText] = useState("");
   const [adminAgentPendingImages, setAdminAgentPendingImages] = useState<PendingAdminAgentImageAttachment[]>([]);
@@ -3690,7 +3692,10 @@ export default function App() {
     settings.admin_agent_enabled === "1"
       ? `Agent mode executes only enabled policy scopes (${adminAgentEnabledPolicies.length}/9): ${adminAgentEnabledPolicies.join(", ") || "none"}.`
       : "Enable Admin Agent in setup before running commands from UI or Telegram.";
-  const isAgentMobileFocusMode = activeTab === "agent" && agentWorkspaceView === "console" && agentMobileFocusMode;
+  const isAgentConsolePage = activeTab === "agent" && agentWorkspaceView === "console";
+  const isAdminAgentFloating = canRunAgent && adminAgentWindowMode === "floating";
+  const isAdminAgentConsoleVisible = isAdminAgentFloating || (isAgentConsolePage && adminAgentWindowMode === "docked");
+  const isAgentMobileFocusMode = isAgentConsolePage && adminAgentWindowMode === "docked" && agentMobileFocusMode;
   const selectedAdminAgentDashboardEvent = adminAgentDashboard?.events.find((event) => event.is_selected) || null;
   const activeAttendeeCount = Math.max(registrationCounts.total - registrationCounts.cancelled, 0);
   const checkerEligibleCount = activeAttendeeCount + (checkerSummary?.confirmed_attendees ?? 0);
@@ -5957,7 +5962,7 @@ export default function App() {
   }, [adminCommandPaletteOpen]);
 
   useEffect(() => {
-    if (activeTab !== "agent" || agentWorkspaceView !== "console") return;
+    if (!isAdminAgentConsoleVisible) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== "p") {
@@ -5975,13 +5980,13 @@ export default function App() {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [activeTab, agentWorkspaceView]);
+  }, [isAdminAgentConsoleVisible]);
 
   useEffect(() => {
-    if (agentWorkspaceView === "console") return;
+    if (isAdminAgentConsoleVisible) return;
     setAdminCommandPaletteOpen(false);
     setAdminCommandPaletteQuery("");
-  }, [agentWorkspaceView]);
+  }, [isAdminAgentConsoleVisible]);
 
   useEffect(() => {
     if (checkinAccessMode || logisticsOnly) return;
@@ -6031,7 +6036,7 @@ export default function App() {
   }, [filteredMessages, selectedLogMessageId]);
 
   useEffect(() => {
-    if (activeTab !== "agent" || agentWorkspaceView !== "console") return;
+    if (!isAdminAgentConsoleVisible) return;
 
     const scrollToBottom = () => {
       const panel = adminAgentScrollRef.current;
@@ -6076,7 +6081,7 @@ export default function App() {
       mutationObserver?.disconnect();
       panel?.removeEventListener("load", handlePanelAssetLoad, true);
     };
-  }, [activeTab, agentWorkspaceView, selectedEventId, adminAgentMessages.length, adminAgentTyping]);
+  }, [isAdminAgentConsoleVisible, isAdminAgentFloating, selectedEventId, adminAgentMessages.length, adminAgentTyping]);
 
   useEffect(() => {
     setManualOverrideText("");
@@ -6249,11 +6254,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (authStatus !== "authenticated" || activeTab !== "agent" || agentWorkspaceView !== "console" || !canRunAgent) {
+    if (authStatus !== "authenticated" || !isAdminAgentConsoleVisible || !canRunAgent) {
       return;
     }
     void fetchAdminAgentDashboard(selectedEventId);
-  }, [authStatus, activeTab, agentWorkspaceView, canRunAgent, selectedEventId]);
+  }, [authStatus, isAdminAgentConsoleVisible, canRunAgent, selectedEventId]);
 
   const handleSendTestEmail = async () => {
     if (!selectedEventId || !emailTestAddress.trim()) {
@@ -9302,6 +9307,7 @@ export default function App() {
   };
 
   const handleAdminAgentSend = async (overrideMessage?: string) => {
+    if (!canRunAgent || adminAgentTyping || settings.admin_agent_enabled !== "1") return;
     const outgoingText = typeof overrideMessage === "string" && overrideMessage.trim()
       ? overrideMessage.trim()
       : adminAgentInputText.trim();
@@ -10902,7 +10908,7 @@ export default function App() {
     </div>
   );
 
-  const isChatConsoleTab = activeTab === "test" || (activeTab === "agent" && agentWorkspaceView === "console");
+  const isChatConsoleTab = activeTab === "test" || (isAgentConsolePage && adminAgentWindowMode === "docked");
   const rolePreviewControl = (ownerPreviewAccess || role === "owner")
     ? <RolePreviewControl language={language} role={rolePreview.role} onChange={switchRolePreview} />
     : null;
@@ -10970,6 +10976,63 @@ export default function App() {
       />
     );
   }
+
+  const adminAgentConsole = (
+    <AgentConsoleScreen
+      isAgentMobileFocusMode={isAgentMobileFocusMode}
+      floating={adminAgentWindowMode !== "docked"}
+      adminAgentGuardBody={adminAgentGuardBody}
+      adminAgentGuardLabel={adminAgentGuardLabel}
+      adminAgentDashboardOpen={adminAgentDashboardOpen}
+      onAdminAgentDashboardOpenChange={setAdminAgentDashboardOpen}
+      onFetchAdminAgentDashboard={fetchAdminAgentDashboard}
+      selectedEventId={selectedEventId}
+      adminAgentDashboardLoading={adminAgentDashboardLoading}
+      agentMobileFocusMode={agentMobileFocusMode}
+      onAgentMobileFocusModeChange={setAgentMobileFocusMode}
+      onClearAdminAgentChat={handleAdminAgentClearChat}
+      settings={settings}
+      activeAgentMessageCount={activeAgentMessageCount}
+      selectedEvent={selectedEvent}
+      getEventStatusTone={getEventStatusTone}
+      getEventStatusLabel={getEventStatusLabel}
+      adminAgentDashboard={adminAgentDashboard}
+      selectedAdminAgentDashboardEvent={selectedAdminAgentDashboardEvent}
+      formatEventWorkspaceDateLabel={formatEventWorkspaceDateLabel}
+      adminAgentDashboardError={adminAgentDashboardError}
+      onOpenWorkspace={() => {
+        setEventWorkspaceView("setup");
+        setActiveTab("event");
+      }}
+      applyAdminAgentCommand={applyAdminAgentCommand}
+      adminAgentMessages={adminAgentMessages}
+      adminAgentTyping={adminAgentTyping}
+      adminAgentScrollRef={adminAgentScrollRef}
+      adminAgentBottomRef={adminAgentBottomRef}
+      formatAdminActionLabel={formatAdminActionLabel}
+      adminCommandPaletteRef={adminCommandPaletteRef}
+      adminCommandPaletteOpen={adminCommandPaletteOpen}
+      adminCommandPaletteQuery={adminCommandPaletteQuery}
+      onAdminCommandPaletteQueryChange={setAdminCommandPaletteQuery}
+      adminCommandPaletteSearchInputRef={adminCommandPaletteSearchInputRef}
+      filteredAdminCommandTemplates={filteredAdminCommandTemplates}
+      onApplyAdminCommandTemplate={handleApplyAdminCommandTemplate}
+      closeAdminCommandPalette={closeAdminCommandPalette}
+      adminAgentInputRef={adminAgentInputRef}
+      adminAgentImageInputRef={adminAgentImageInputRef}
+      onAdminAgentImageSelection={handleAdminAgentImageSelection}
+      adminAgentPendingImages={adminAgentPendingImages}
+      adminAgentAttachmentError={adminAgentAttachmentError}
+      onRemoveAdminAgentPendingImage={removeAdminAgentPendingImage}
+      onClearAdminAgentPendingImages={clearAdminAgentPendingImages}
+      adminAgentImageQuickTemplates={adminAgentImageQuickTemplates}
+      onToggleAdminCommandPalette={handleToggleAdminCommandPalette}
+      adminAgentInputText={adminAgentInputText}
+      onAdminAgentInputTextChange={setAdminAgentInputText}
+      onAdminAgentSend={handleAdminAgentSend}
+      adminAgentConsoleQuickTemplates={adminAgentConsoleQuickTemplates}
+    />
+  );
 
   return (
     <>
@@ -11425,59 +11488,19 @@ export default function App() {
 
           {activeTab === "agent" && (
             agentWorkspaceView === "console" ? (
-              <AgentConsoleScreen
-                isAgentMobileFocusMode={isAgentMobileFocusMode}
-                adminAgentGuardBody={adminAgentGuardBody}
-                adminAgentGuardLabel={adminAgentGuardLabel}
-                adminAgentDashboardOpen={adminAgentDashboardOpen}
-                onAdminAgentDashboardOpenChange={setAdminAgentDashboardOpen}
-                onFetchAdminAgentDashboard={fetchAdminAgentDashboard}
-                selectedEventId={selectedEventId}
-                adminAgentDashboardLoading={adminAgentDashboardLoading}
-                agentMobileFocusMode={agentMobileFocusMode}
-                onAgentMobileFocusModeChange={setAgentMobileFocusMode}
-                onClearAdminAgentChat={handleAdminAgentClearChat}
-                settings={settings}
-                activeAgentMessageCount={activeAgentMessageCount}
-                selectedEvent={selectedEvent}
-                getEventStatusTone={getEventStatusTone}
-                getEventStatusLabel={getEventStatusLabel}
-                adminAgentDashboard={adminAgentDashboard}
-                selectedAdminAgentDashboardEvent={selectedAdminAgentDashboardEvent}
-                formatEventWorkspaceDateLabel={formatEventWorkspaceDateLabel}
-                adminAgentDashboardError={adminAgentDashboardError}
-                onOpenWorkspace={() => {
-                  setEventWorkspaceView("setup");
-                  setActiveTab("event");
-                }}
-                applyAdminAgentCommand={applyAdminAgentCommand}
-                adminAgentMessages={adminAgentMessages}
-                adminAgentTyping={adminAgentTyping}
-                adminAgentScrollRef={adminAgentScrollRef}
-                adminAgentBottomRef={adminAgentBottomRef}
-                formatAdminActionLabel={formatAdminActionLabel}
-                adminCommandPaletteRef={adminCommandPaletteRef}
-                adminCommandPaletteOpen={adminCommandPaletteOpen}
-                adminCommandPaletteQuery={adminCommandPaletteQuery}
-                onAdminCommandPaletteQueryChange={setAdminCommandPaletteQuery}
-                adminCommandPaletteSearchInputRef={adminCommandPaletteSearchInputRef}
-                filteredAdminCommandTemplates={filteredAdminCommandTemplates}
-                onApplyAdminCommandTemplate={handleApplyAdminCommandTemplate}
-                closeAdminCommandPalette={closeAdminCommandPalette}
-                adminAgentInputRef={adminAgentInputRef}
-                adminAgentImageInputRef={adminAgentImageInputRef}
-                onAdminAgentImageSelection={handleAdminAgentImageSelection}
-                adminAgentPendingImages={adminAgentPendingImages}
-                adminAgentAttachmentError={adminAgentAttachmentError}
-                onRemoveAdminAgentPendingImage={removeAdminAgentPendingImage}
-                onClearAdminAgentPendingImages={clearAdminAgentPendingImages}
-                adminAgentImageQuickTemplates={adminAgentImageQuickTemplates}
-                onToggleAdminCommandPalette={handleToggleAdminCommandPalette}
-                adminAgentInputText={adminAgentInputText}
-                onAdminAgentInputTextChange={setAdminAgentInputText}
-                onAdminAgentSend={handleAdminAgentSend}
-                adminAgentConsoleQuickTemplates={adminAgentConsoleQuickTemplates}
-              />
+              adminAgentWindowMode === "docked" ? adminAgentConsole : (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 p-4">
+                  <p className="text-sm font-medium">Admin Agent</p>
+                  <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    onClick={() => setAdminAgentWindowMode("floating")}>
+                    {language === "th" ? "แสดงหน้าต่าง" : "Show window"}
+                  </button>
+                  <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    onClick={() => setAdminAgentWindowMode("docked")}>
+                    {language === "th" ? "กลับเข้าในหน้านี้" : "Dock on this page"}
+                  </button>
+                </div>
+              )
             ) : (
               <AgentSetupScreen
                 onSaveAgentSettings={saveAgentSettings}
@@ -11912,6 +11935,11 @@ export default function App() {
           </AnimatePresence>
         </Suspense>
       </AdminWorkspaceFrame>
+
+      {canRunAgent && <FloatingAdminAgent mode={adminAgentWindowMode} language={language}
+        busy={adminAgentTyping} onModeChange={setAdminAgentWindowMode}>
+        <Suspense fallback={<LoadingScreen fullHeightClass="h-full" />}>{adminAgentConsole}</Suspense>
+      </FloatingAdminAgent>}
 
       <AppOverlays
         dirtyNavigationDialog={dirtyNavigationDialog}

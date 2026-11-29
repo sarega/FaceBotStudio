@@ -73,6 +73,23 @@ function lookupDates(text: string) {
   return dates;
 }
 
+export function answerCalendarWeekdayQuestion(message: string) {
+  if (!/(?:ตรงกับ|ตก)วันอะไร|(?:ตรงกับ|ตก)วันไหน|what (?:day|weekday)(?: of the week)?/iu.test(message)) return null;
+  if (!/[0-9๐-๙]/u.test(message)) return null;
+  const thaiShortYear = new RegExp("(\\d{1,2}\\s*(?:" +
+    months.flatMap(names => names.split(" ").filter(name => /[ก-๙]/u.test(name)))
+      .map(name => name.replace(/\./g, "\\.")).join("|") + ")\\s*)(\\d{2})(?!\\d)", "gu");
+  const normalized = message.replace(/[๐-๙]/g, digit => String(digit.charCodeAt(0) - 0x0e50))
+    .replace(thaiShortYear, (_match, prefix: string, year: string) => prefix + "25" + year);
+  const [date, ...others] = [...lookupDates(normalized).values()];
+  if (!date || others.length) return "ขอวันที่และปีที่ต้องการตรวจให้ชัดอีกนิดครับ";
+  const thai = /[ก-๙]/u.test(message);
+  const label = new Intl.DateTimeFormat(thai ? "th-TH" : "en-GB", {
+    timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric",
+  }).format(date.date);
+  return thai ? label + " ครับ" : label + ".";
+}
+
 export function buildEventChatCalendar(
   event: ReturnType<typeof getEventState>,
   textSources: readonly string[],

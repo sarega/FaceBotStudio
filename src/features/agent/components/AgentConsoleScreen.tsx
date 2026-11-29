@@ -83,6 +83,7 @@ type AdminAgentDashboardResponse = {
 
 type AgentConsoleScreenProps = {
   isAgentMobileFocusMode: boolean;
+  floating?: boolean;
   adminAgentGuardBody: ReactNode;
   adminAgentGuardLabel: string;
   adminAgentDashboardOpen: boolean;
@@ -134,6 +135,7 @@ type AgentConsoleScreenProps = {
 
 export function AgentConsoleScreen({
   isAgentMobileFocusMode,
+  floating = false,
   adminAgentGuardBody,
   adminAgentGuardLabel,
   adminAgentDashboardOpen,
@@ -185,7 +187,7 @@ export function AgentConsoleScreen({
   return (
     <div
       className={`agent-console-shell flex h-full min-h-0 flex-col overflow-hidden bg-white ${
-        isAgentMobileFocusMode
+        floating ? "border-0" : isAgentMobileFocusMode
           ? "rounded-none border-0 shadow-none sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-sm"
           : "rounded-2xl border border-slate-200 shadow-sm"
       }`}
@@ -198,7 +200,7 @@ export function AgentConsoleScreen({
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
-                <h3 className="truncate text-sm font-semibold">Admin Agent</h3>
+                <h3 className="truncate text-sm font-semibold">{floating ? selectedEvent?.name || "Admin Agent" : "Admin Agent"}</h3>
                 <HelpPopover label="Open note for Agent Guard">
                   {adminAgentGuardBody}
                 </HelpPopover>
@@ -226,7 +228,7 @@ export function AgentConsoleScreen({
                 >
                   <RefreshCw className={`h-4 w-4 ${adminAgentDashboardLoading ? "animate-spin" : ""}`} />
                 </button>
-                <button
+                {!floating && <button
                   type="button"
                   onClick={() => onAgentMobileFocusModeChange(!agentMobileFocusMode)}
                   className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition lg:hidden ${
@@ -238,7 +240,7 @@ export function AgentConsoleScreen({
                   title={agentMobileFocusMode ? "Exit focus mode" : "Enter focus mode"}
                 >
                   {agentMobileFocusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-                </button>
+                </button>}
                 <InlineActionsMenu label="Agent actions" tone="neutral" iconOnly>
                   <MenuActionItem
                     onClick={onClearAdminAgentChat}
@@ -258,7 +260,7 @@ export function AgentConsoleScreen({
                   `${activeAgentMessageCount} msgs`,
                   adminAgentGuardLabel,
                   selectedEvent ? getEventStatusLabel(selectedEvent.effective_status) : null,
-                  agentMobileFocusMode ? "focus mode" : null,
+                  !floating && agentMobileFocusMode ? "focus mode" : null,
                 ]}
               />
             </div>
@@ -267,7 +269,7 @@ export function AgentConsoleScreen({
       </div>
 
       {adminAgentDashboardOpen && (
-        <div className="border-b border-slate-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5">
+        <div className={"border-b border-slate-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5 " + (floating ? "max-h-[35%] shrink-0 overflow-y-auto" : "")}>
           <div className="agent-dashboard-surface rounded-2xl border border-slate-300 bg-slate-50/80 px-3 py-2.5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -680,7 +682,7 @@ export function AgentConsoleScreen({
               }}
               rows={2}
               placeholder="Ask Admin Agent… (Enter to send · Shift+Enter for a new line)"
-              className="agent-command-input flex-1 resize-none rounded-xl border-none bg-slate-100 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-violet-500"
+              className="agent-command-input min-w-0 flex-1 resize-none rounded-xl border-none bg-slate-100 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-violet-500"
             />
             <ActionButton
               onClick={() => void onAdminAgentSend()}
