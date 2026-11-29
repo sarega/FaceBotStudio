@@ -250,6 +250,8 @@ type AdminAgentChatMessage = {
   ticketPngUrl?: string;
   ticketSvgUrl?: string;
   csvDownloadUrl?: string;
+  confirmationCode?: string;
+  inspectionReview?: { eventId: string; reference: string };
 };
 
 type AdminAgentImageAttachment = {
@@ -605,6 +607,13 @@ const TAB_HELP_CONTENT: Record<AppTab, HelpContent> = {
 
 const ADMIN_AGENT_COMMAND_TEMPLATES: AdminAgentCommandTemplate[] = [
   {
+    id: "inspect-event",
+    label: "ตรวจงานที่ค้าง",
+    command: "inspect event",
+    note: "ตรวจการตั้งค่างาน ยอดลงทะเบียน และคิวชำระเงินตามสิทธิ์",
+    keywords: ["ตรวจ", "สลิป", "ชำระเงิน", "inspect", "event", "payments"],
+  },
+  {
     id: "image-replace-poster",
     label: "Replace Current Poster",
     command: "Replace the current poster for this event with the attached image and update event_public_poster_url to use it immediately.",
@@ -813,6 +822,7 @@ const ADMIN_AGENT_COMMAND_TEMPLATES: AdminAgentCommandTemplate[] = [
   },
 ];
 const ADMIN_AGENT_CONSOLE_QUICK_TEMPLATE_IDS = [
+  "inspect-event",
   "configure-outreach",
   "list-events",
   "list-events-operational",
@@ -1156,6 +1166,10 @@ function readAdminAgentChatStore() {
           const ticketPngUrl = typeof row.ticketPngUrl === "string" ? row.ticketPngUrl : "";
           const ticketSvgUrl = typeof row.ticketSvgUrl === "string" ? row.ticketSvgUrl : "";
           const csvDownloadUrl = typeof row.csvDownloadUrl === "string" ? row.csvDownloadUrl : "";
+          const review = row.inspectionReview as Partial<AdminAgentChatMessage["inspectionReview"]> | undefined;
+          const inspectionReview = typeof review?.eventId === "string" && typeof review.reference === "string"
+            ? { eventId: review.eventId, reference: review.reference }
+            : undefined;
           return {
             role,
             text,
@@ -1166,6 +1180,7 @@ function readAdminAgentChatStore() {
             ticketPngUrl,
             ticketSvgUrl,
             csvDownloadUrl,
+            inspectionReview,
           } satisfies AdminAgentChatMessage;
         })
         .filter(Boolean) as AdminAgentChatMessage[];
@@ -2118,6 +2133,7 @@ const INITIAL_SETTINGS: Settings = {
   admin_agent_enabled: "0",
   admin_agent_system_prompt: RECOMMENDED_ADMIN_AGENT_PROMPT,
   admin_agent_model: "",
+  admin_agent_report_tone: "friendly",
   admin_agent_default_event_id: "evt_default",
   admin_agent_policy_read_event: "1",
   admin_agent_policy_manage_event_setup: "0",
@@ -2586,6 +2602,7 @@ const AGENT_SETTINGS_KEYS = [
   "admin_agent_enabled",
   "admin_agent_system_prompt",
   "admin_agent_model",
+  "admin_agent_report_tone",
   "admin_agent_default_event_id",
   "admin_agent_policy_read_event",
   "admin_agent_policy_manage_event_setup",
@@ -2631,6 +2648,7 @@ function buildSettingsFromResponse(previous: Settings, data: Partial<Settings> |
       typeof data.admin_agent_system_prompt === "string"
         ? data.admin_agent_system_prompt
         : previous.admin_agent_system_prompt,
+    admin_agent_report_tone: data.admin_agent_report_tone === "concise" ? "concise" : "friendly",
     admin_agent_model:
       typeof data.admin_agent_model === "string"
         ? data.admin_agent_model
@@ -3099,6 +3117,7 @@ function formatUsdCost(value: number) {
 function formatAdminActionLabel(value: string | undefined) {
   const raw = String(value || "").trim();
   if (!raw) return "action";
+  if (raw === "inspect_event_operations") return "ตรวจงานและทะเบียน";
   return raw
     .replace(/_/g, " ")
     .split(" ")
@@ -3382,6 +3401,7 @@ export default function App() {
   const [adminCommandPaletteOpen, setAdminCommandPaletteOpen] = useState(false);
   const [adminCommandPaletteQuery, setAdminCommandPaletteQuery] = useState("");
   const [adminAgentTyping, setAdminAgentTyping] = useState(false);
+  const [adminAgentProgress, setAdminAgentProgress] = useState("");
   const [adminAgentDashboard, setAdminAgentDashboard] = useState<AdminAgentDashboardResponse | null>(null);
   const [adminAgentDashboardLoading, setAdminAgentDashboardLoading] = useState(false);
   const [adminAgentDashboardError, setAdminAgentDashboardError] = useState("");
@@ -7831,6 +7851,7 @@ export default function App() {
     "admin_agent_enabled",
     "admin_agent_system_prompt",
     "admin_agent_model",
+    "admin_agent_report_tone",
     "admin_agent_default_event_id",
     "admin_agent_policy_read_event",
     "admin_agent_policy_manage_event_setup",
@@ -9309,9 +9330,11 @@ export default function App() {
       ? overrideMessage.trim()
       : adminAgentInputText.trim();
     if (!outgoingText && adminAgentPendingImages.length === 0) return;
-    const pendingImages = adminAgentPendingImages.slice();
+    const submittedCode = outgoingText.match(/^(?:ยืนยัน|ยกเลิก|confirm|cancel)\s+([a-f0-9]{8})$/iu)?.[1]?.toLowerCase();
+    const pendingImages = submittedCode ? [] : adminAgentPendingImages.slice();
     closeAdminCommandPalette();
     setAdminAgentTyping(true);
+    setAdminAgentProgress("");
     setAdminAgentAttachmentError("");
 
     try {
@@ -9330,17 +9353,24 @@ export default function App() {
         parts: buildAdminAgentHistoryParts(msg),
       }));
 
-      setAdminAgentMessages((prev) => [...prev, userMsg]);
-      setAdminAgentInputText("");
-      clearAdminAgentPendingImages();
+      setAdminAgentMessages(prev => [...prev, userMsg]);
+      if (!submittedCode) clearAdminAgentPendingImages();
+      if (!submittedCode || !overrideMessage) setAdminAgentInputText("");
 
-      const response = await getAdminAgentResponse(outgoingText, settings, history, selectedEventId, uploadedAttachments);
+      const response = await getAdminAgentResponse(outgoingText, settings, history, selectedEventId, uploadedAttachments, setAdminAgentProgress);
       const replyText = String(response.reply || "").trim() || "ดำเนินการแล้ว";
       const ticketUrls = extractAdminAgentTicketUrls(response.result || null);
       const csvDownloadUrl = extractAdminAgentCsvDownloadUrl(response.result || null);
 
+      const code = response.result?.confirmation_code;
+      const confirmationCode = typeof code === "string" && /^[a-f0-9]{8}$/.test(code) ? code : undefined;
+      const review = response.result?.review;
+      const inspectionReview = review && typeof review === "object" && "eventId" in review && "reference" in review &&
+        typeof review.eventId === "string" && typeof review.reference === "string"
+        ? { eventId: review.eventId, reference: review.reference } : undefined;
+      const closedCode = response.action || response.result?.approval_closed === true ? submittedCode : undefined;
       setAdminAgentMessages((prev) => [
-        ...prev,
+        ...prev.map(item => closedCode && item.confirmationCode === closedCode ? { ...item, confirmationCode: undefined } : item),
         {
           role: "agent",
           text: replyText,
@@ -9349,11 +9379,11 @@ export default function App() {
           actionSource: response.action?.source || "llm",
           ticketPngUrl: ticketUrls.pngUrl,
           ticketSvgUrl: ticketUrls.svgUrl,
-          csvDownloadUrl,
+          csvDownloadUrl, confirmationCode, inspectionReview,
         },
       ]);
 
-      if (response.action?.name) {
+      if (response.action?.name && response.action.name !== "inspect_event_operations" && response.result?.pending_confirmation !== true) {
         const resultEventId = response.result && typeof response.result === "object" && typeof response.result.event_id === "string"
           ? response.result.event_id.trim()
           : "";
@@ -9398,6 +9428,7 @@ export default function App() {
         void fetchLlmUsageSummary(selectedEventId);
       }
       setAdminAgentTyping(false);
+      setAdminAgentProgress("");
     }
   };
 
@@ -11004,6 +11035,12 @@ export default function App() {
       applyAdminAgentCommand={applyAdminAgentCommand}
       adminAgentMessages={adminAgentMessages}
       adminAgentTyping={adminAgentTyping}
+      adminAgentProgress={adminAgentProgress}
+      onOpenInspectionReview={canReviewPaidSlips ? ({ eventId, reference }) => {
+        setReviewFocus({ eventId, reference });
+        setSelectedEventId(eventId);
+        setActiveTab("registrations");
+      } : undefined}
       adminAgentScrollRef={adminAgentScrollRef}
       adminAgentBottomRef={adminAgentBottomRef}
       formatAdminActionLabel={formatAdminActionLabel}

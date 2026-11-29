@@ -305,6 +305,7 @@ export interface Settings {
   admin_agent_enabled: string;
   admin_agent_system_prompt: string;
   admin_agent_model: string;
+  admin_agent_report_tone: string;
   admin_agent_default_event_id: string;
   admin_agent_policy_read_event: string;
   admin_agent_policy_manage_event_setup: string;

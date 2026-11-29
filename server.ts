@@ -135,6 +135,10 @@ import {
   normalizeTimeZone,
   type RegistrationWindowState,
 } from "./backend/datetime";
+import {
+  inferAdminAgentInspection, inspectAdminAgentEvent, parseAdminAgentReportTone,
+  readAdminAgentApproval, requiresAdminAgentWriteApproval, type AdminAgentProgress,
+} from "./backend/adminAgentInspection";
 import { adminAgentUnavailableReply, adminAgentVerifiedTarget, inferAdminAgentEventQuestion, inferAdminAgentReadFollowup, type VerifiedAgentEventFocus } from "./backend/adminAgentGrounding";
 import { answerCalendarWeekdayQuestion, buildEventChatCalendar } from "./backend/eventChatCalendar";
 import { buildEventScheduleFacts, describePublicSchedule } from "./backend/eventSchedule";
@@ -336,6 +340,7 @@ type AdminAgentActionName =
   | "find_event"
   | "search_system"
   | "get_event_overview"
+  | "inspect_event_operations"
   | "find_registration"
   | "view_ticket"
   | "list_registrations"
@@ -365,6 +370,17 @@ type AdminAgentToolCall = {
   args: Record<string, unknown>;
   source: "llm" | "rule";
 };
+
+type PendingAdminAgentWrite = {
+  code: string;
+  selectedEventId: string;
+  eventId: string;
+  organizationId: string;
+  action: AdminAgentToolCall;
+  message: string;
+  expiresAt: number;
+};
+const pendingAdminAgentWrites = new Map<string, PendingAdminAgentWrite>();
 
 type AdminAgentPlannerResult = {
   toolCall: AdminAgentToolCall | null;
@@ -1840,6 +1856,7 @@ const ADMIN_AGENT_ACTION_SET = new Set<AdminAgentActionName>([
   "find_event",
   "search_system",
   "get_event_overview",
+  "inspect_event_operations",
   "find_registration",
   "view_ticket",
   "list_registrations",
@@ -1863,6 +1880,7 @@ const ADMIN_AGENT_ACTION_POLICY_LABEL: Record<AdminAgentActionName, string> = {
   find_event: "find event",
   search_system: "search system",
   get_event_overview: "event overview",
+  inspect_event_operations: "inspect event operations",
   find_registration: "find registration",
   view_ticket: "view ticket",
   list_registrations: "list registrations",
@@ -1895,6 +1913,7 @@ function getAllowedAdminAgentActions(policy: AdminAgentPolicy): AdminAgentAction
   if (policy.readEvent) {
     allowed.add("find_event");
     allowed.add("get_event_overview");
+    allowed.add("inspect_event_operations");
   }
   if (policy.searchAllEvents && (policy.readEvent || policy.readRegistration)) {
     allowed.add("search_system");
@@ -2162,6 +2181,7 @@ function clearAdminAgentSharedHistory(scopeKey?: string | null) {
   const key = normalizeAdminAgentHistoryScopeKey(scopeKey);
   adminAgentSharedHistoryByScope.delete(key);
   adminAgentVerifiedEventByScope.delete(key);
+  pendingAdminAgentWrites.delete(key);
 }
 
 function mergeAdminAgentSharedHistory(scopeKey: string | null | undefined, incomingHistory: ChatHistoryMessage[] = []) {
@@ -8204,6 +8224,7 @@ async function requestAdminAgentPlan(
     "For system facts, always call a read tool. Never answer a date, name, status, count, or amount directly from history. The server will return the tool result.",
     "An event name can be supplied as event_id to a read tool. The server resolves the name against accessible events. Do not invent an ID.",
     "Use get_event_overview with detail=schedule for event date or time, detail=location for venue, and detail=status when asked if an event has already ended.",
+    "Use inspect_event_operations when asked to audit event readiness, payment exceptions, outstanding work or what to tackle first. This runs a read-only investigation using fresh event and payment records. When an event is named, pass the explicit name as written in the latest request as event_id.",
     "When enough information exists, return exactly one tool call.",
     "If required fields are missing, do not call a tool and ask one short clarification question in Thai.",
     "Never invent registration IDs, sender IDs, channel IDs, emails, or counts.",
@@ -8489,6 +8510,14 @@ async function requestAdminAgentPlan(
                 limit: { type: "integer", minimum: 1, maximum: 30 },
               },
             },
+          },
+        },
+        {
+          type: "function",
+          function: {
+            name: "inspect_event_operations",
+            description: "Inspect the named event across setup, registration, payments, and the proof review queue, then report what to handle first. Read-only.",
+            parameters: { type: "object", properties: { event_id: { type: "string" } } },
           },
         },
         {
@@ -8882,7 +8911,10 @@ async function executeAdminAgentToolCall(
   eventId: string,
   call: AdminAgentToolCall,
   rawMessage: string,
-  options: { policy: AdminAgentPolicy; historyScopeKey?: string | null; actorUserId?: string | null; organizationId?: string | null },
+  options: {
+    policy: AdminAgentPolicy; historyScopeKey?: string | null; actorUserId?: string | null; organizationId?: string | null;
+    reportTone?: unknown; canReadReviewDetails?: boolean; onProgress?: (stage: AdminAgentProgress) => void;
+  },
 ) {
   const organizationId = normalizeOptionalText(options.organizationId);
   if (["find_registration", "list_registrations", "count_registrations", "export_registrations_csv"].includes(call.name) && await appDb.readPaidMode(eventId)) {
@@ -9196,6 +9228,54 @@ async function executeAdminAgentToolCall(
         targetId: "system_search",
       };
     }
+    case "inspect_event_operations": {
+      const event = await appDb.getEventById(eventId);
+      if (!event || (organizationId && getEventOrganizationId(event) !== organizationId)) {
+        throw new Error("ไม่พบอีเวนต์ที่ต้องการตรวจครับ");
+      }
+      const org = getEventOrganizationId(event);
+      const report = await inspectAdminAgentEvent({
+        eventId, readRegistration: options.policy.readRegistration,
+        readReviewDetails: options.canReadReviewDetails === true,
+        tone: parseAdminAgentReportTone(options.reportTone),
+        onProgress: options.onProgress,
+        readEvent: async () => {
+          const settings = await getSettingsMap(eventId);
+          const now = new Date();
+          const state = getEventState(settings, now);
+          const scheduleInvalid = state.eventScheduleStatus === "invalid";
+          return { name: normalizeOptionalText(settings.event_name) || event.name,
+            schedule: scheduleInvalid ? "" : describePublicSchedule(settings, "th", now)?.label
+              || (state.eventDate || state.eventEndDate ? state.eventDateLabel : ""),
+            scheduleInvalid,
+            registrationInvalid: state.registrationStatus === "invalid" };
+        },
+        readMode: async () => await appDb.readPaidMode(eventId) ? "paid" : "free",
+        readCounts: async () => {
+          const [totals] = await appDb.getRegistrationCountsByEvent(eventId);
+          return { active: totals ? Math.max(0, totals.total - totals.cancelled) : 0, checkedIn: totals?.checked_in ?? 0 };
+        },
+        readPaidSummary: async () => {
+          const summary = await appDb.readPaidEventSummary(eventId, org);
+          if (!summary) throw new Error("Paid summary unavailable");
+          const confirmed = Number(summary.confirmed_attendees ?? NaN);
+          const awaitingPayment = Number(summary.awaiting_payment_bookings ?? NaN);
+          const pendingReview = Number(summary.pending_review_bookings ?? NaN);
+          const warnings = Number(summary.warning_bookings ?? NaN);
+          if (![confirmed, awaitingPayment, pendingReview, warnings].every(Number.isFinite)) throw new Error("Incomplete paid summary");
+          const netMinor = Number(summary.net_received_minor ?? NaN);
+          return { confirmed, awaitingPayment, pendingReview, warnings, netMinor: Number.isFinite(netMinor) ? netMinor : null };
+        },
+        readReview: async () => (await appDb.listPaidReviewQueue(eventId, org, 0, undefined, "asc"))
+          .filter(row => row.booking_state === "verification_pending")
+          .map(row => ({ reference: normalizeOptionalText(row.booking_reference ?? row.reference), amountMismatch: row.amount_mismatch === true }))
+          .filter(row => Boolean(row.reference)),
+      });
+      return {
+        reply: report.reply, targetType: "event", targetId: eventId,
+        result: { event_id: eventId, checked: report.checked, failed: report.failed, review: report.review },
+      };
+    }
     case "get_event_overview": {
       const recentLimit = call.source === "rule" || /รายชื่อ|ชื่อผู้ลงทะเบียน|attendee names|recent registrations/iu.test(rawMessage)
         ? parseNonNegativeInteger(call.args.recent_limit, 0, 10) : 0;
@@ -9479,7 +9559,7 @@ async function executeAdminAgentToolCall(
       try {
         registration = await resolveSingleRegistrationForAdminAction(eventId, call.args, rawMessage);
       } catch (error) {
-        if (status === "registered") {
+        if (status === "registered" && !normalizeRegistrationId(call.args.registration_id)) {
           const draft = parseAdminRegistrationDraft(call.args, rawMessage);
           if (draft.firstName && draft.lastName && draft.phone) {
             const creation = await createRegistration(
@@ -10085,6 +10165,8 @@ async function runAdminAgentCommand(options: {
   metadata?: Record<string, unknown>;
   historyScopeKey?: string | null;
   forceSingleEvent?: boolean;
+  canReadReviewDetails?: boolean;
+  onProgress?: (stage: AdminAgentProgress) => void;
 }) {
   const requestedEventId = normalizeOptionalText(options.eventId) || DEFAULT_EVENT_ID;
   const organizationId = normalizeOptionalText(options.organizationId);
@@ -10151,6 +10233,32 @@ async function runAdminAgentCommand(options: {
     throw new Error("Admin Agent has no allowed actions. Enable at least one action in Advanced Policy.");
   }
   const allowedActionSet = new Set<AdminAgentActionName>(allowedActions);
+  const feedback = (reply: string, approvalClosed = false) => {
+    appendAdminAgentSharedHistory(historyScopeKey, "user", message);
+    appendAdminAgentSharedHistory(historyScopeKey, "model", reply);
+    return { reply, action: null, result: approvalClosed ? { approval_closed: true } : null, meta: { model: "rule-based", provider: "rule" },
+      eventId: scopedEventId, targetType: "event", targetId: scopedEventId };
+  };
+  const approval = options.actorUserId && options.source === "admin_agent_planner" ? readAdminAgentApproval(message) : null;
+  let approvedWrite: PendingAdminAgentWrite | undefined;
+  if (approval) {
+    const pending = pendingAdminAgentWrites.get(historyScopeKey);
+    if (!pending || pending.code !== approval.code || pending.expiresAt <= Date.now() || pending.organizationId !== organizationId) {
+      return feedback("คำขอนี้หมดอายุหรือถูกใช้แล้วครับ ลองส่งคำสั่งใหม่", true);
+    }
+    if (approval.cancel) {
+      pendingAdminAgentWrites.delete(historyScopeKey);
+      return feedback("ยกเลิกคำขอนี้แล้วครับ", true);
+    }
+    if (pending.selectedEventId !== requestedEventId) return feedback("กลับไปเลือกอีเวนต์เดิมก่อนยืนยันคำขอนี้ครับ");
+    await resolveAdminAgentEventId(pending.eventId, { allowedEventId: requestedEventId,
+      allowCrossEventSearch: policy.searchAllEvents && requestedPolicy.searchAllEvents, organizationId });
+    // Consume before execution so simultaneous confirmations cannot replay the write.
+    if (pendingAdminAgentWrites.get(historyScopeKey) !== pending) return feedback("คำขอนี้ถูกใช้แล้วครับ", true);
+    pendingAdminAgentWrites.delete(historyScopeKey);
+    approvedWrite = pending;
+  }
+
   const pendingOutreach = getPendingAdminAgentOutreach(historyScopeKey);
   if (pendingOutreach && isAdminAgentCancellation(message)) {
     adminAgentPendingOutreachByScope.delete(historyScopeKey);
@@ -10218,14 +10326,23 @@ async function runAdminAgentCommand(options: {
     return { reply: directReply, action: null, result: null, meta: { model: "rule-based", provider: "rule" },
       eventId: scopedEventId, targetType: "event", targetId: scopedEventId };
   }
+  const inspection = !hasImageAttachment && !approvedWrite ? inferAdminAgentInspection(message) : null;
   const eventQuestion = hasImageAttachment ? null : inferAdminAgentEventQuestion(message);
   const verifiedTarget = hasCrossEventOverride
     ? scopedEventId
     : adminAgentVerifiedTarget(scopedEventId, adminAgentVerifiedEventByScope.get(historyScopeKey));
   const followup = eventQuestion === "status" ? "get_event_overview" : hasImageAttachment ? null : inferAdminAgentReadFollowup(message);
-  let toolCall = eventQuestion === "current"
-    ? allowedActionSet.has("find_event") ? { name: "find_event", args: { current_only: true }, source: "rule" } as AdminAgentToolCall : null
-    : inferAdminAgentRuleToolCall(message, allowedActionSet);
+  let inspectionEventId = "";
+  if (inspection && eventQuestion === "current" && allowedActionSet.has("inspect_event_operations")) {
+    const current = await findCurrentAdminAgentEvents(scopedEventId, policy, organizationId);
+    if (current.result.total_matches !== 1) return feedback(current.reply);
+    inspectionEventId = current.targetId;
+  }
+  let toolCall: AdminAgentToolCall | null = approvedWrite?.action ?? (inspection && allowedActionSet.has("inspect_event_operations")
+    ? { name: "inspect_event_operations", args: inspection.eventQuery ? { event_id: inspection.eventQuery } : {}, source: "rule" }
+    : eventQuestion === "current"
+    ? allowedActionSet.has("find_event") ? { name: "find_event", args: { current_only: true }, source: "rule" } : null
+    : inferAdminAgentRuleToolCall(message, allowedActionSet));
   if (!toolCall && followup && verifiedTarget && allowedActionSet.has(followup)) {
     toolCall = {
       name: followup,
@@ -10240,7 +10357,7 @@ async function runAdminAgentCommand(options: {
   }
 
   let plan: AdminAgentPlannerResult;
-  if (toolCall || followup || eventQuestion) {
+  if (toolCall || followup || eventQuestion || inspection) {
     plan = { toolCall, assistantText: "", meta: { model: "rule-based", provider: "rule" } };
   } else {
     mergeAdminAgentSharedHistory(historyScopeKey, options.history || []);
@@ -10285,12 +10402,12 @@ async function runAdminAgentCommand(options: {
 
   ensureAdminActionAllowed(plan.toolCall.name, allowedActionSet);
   const actionUsesEventScope = !["find_event", "search_system", "create_event"].includes(plan.toolCall.name);
-  const conversationalRead = ["get_event_overview", "find_registration", "list_registrations", "count_registrations"].includes(plan.toolCall.name);
+  const conversationalRead = ["inspect_event_operations", "get_event_overview", "find_registration", "list_registrations", "count_registrations"].includes(plan.toolCall.name);
   const proposedTarget = normalizeOptionalText(plan.toolCall.args.event_id);
   const normalizedMessage = normalizeComparableText(message);
   const targetNamedThisTurn = proposedTarget && normalizedMessage.includes(normalizeComparableText(proposedTarget));
   const requestedTarget = conversationalRead
-    ? (targetNamedThisTurn ? proposedTarget : verifiedTarget)
+    ? (inspectionEventId || (targetNamedThisTurn ? proposedTarget : verifiedTarget))
     : proposedTarget || scopedEventId;
   const plannedArgs = plan.toolCall.args;
   const personFilters = plan.toolCall.name === "find_registration" && plan.toolCall.source === "llm"
@@ -10305,13 +10422,23 @@ async function runAdminAgentCommand(options: {
       eventId: scopedEventId, targetType: "event", targetId: scopedEventId,
     };
   }
-  const executionEventId = actionUsesEventScope && requestedTarget
-    ? await resolveAdminAgentEventId(requestedTarget, {
+  let executionEventId = approvedWrite?.eventId ?? scopedEventId;
+  if (!approvedWrite && actionUsesEventScope && requestedTarget) {
+    try {
+      executionEventId = await resolveAdminAgentEventId(requestedTarget, {
         allowedEventId: scopedEventId,
         allowCrossEventSearch: policy.searchAllEvents,
         organizationId,
-      })
-    : scopedEventId;
+      });
+    } catch (error: any) {
+      if (plan.toolCall.name !== "inspect_event_operations" || !/matched multiple events|was not found|Cross-event override is disabled/.test(error?.message || "")) {
+        throw error;
+      }
+      return feedback(/matched multiple events/.test(error.message)
+        ? "พบหลายอีเวนต์ที่ตรงกับชื่อครับ ลองระบุชื่อเต็มหรือรหัสอีเวนต์"
+        : "ผมหาอีเวนต์นี้ในขอบเขตที่คุณดูได้ไม่เจอครับ ลองระบุชื่อเต็มหรือเปิดงานนั้นใน Jad108");
+    }
+  }
   const action: AdminAgentToolCall = actionUsesEventScope
     ? { ...plan.toolCall, args: { ...plan.toolCall.args, event_id: executionEventId } }
     : plan.toolCall;
@@ -10319,22 +10446,73 @@ async function runAdminAgentCommand(options: {
   const executionSettings = executionEventId === scopedEventId ? eventSettings : await getSettingsMap(executionEventId);
   const executionPolicy = { ...parseAdminAgentPolicy(executionSettings), searchAllEvents: policy.searchAllEvents };
   ensureAdminActionAllowed(action.name, new Set(getAllowedAdminAgentActions(executionPolicy)));
-  const execution = await executeAdminAgentToolCall(executionEventId, action, message, {
+  if (options.actorUserId && options.source === "admin_agent_planner" && !approvedWrite && requiresAdminAgentWriteApproval(action.name)) {
+    if (["set_registration_status", "resend_ticket", "resend_email"].includes(action.name)) {
+      const registration = await resolveSingleRegistrationForAdminAction(executionEventId, action.args, rawMessage);
+      action.args.registration_id = registration.id;
+      if (action.name === "resend_ticket" && !normalizeOptionalText(action.args.sender_id)) {
+        action.args.sender_id = registration.sender_id;
+      }
+    }
+    if (["send_message_to_sender", "resend_ticket", "retry_bot"].includes(action.name)) {
+      let senderId = normalizeOptionalText(action.args.sender_id);
+      if (!senderId) {
+        const registration = await resolveSingleRegistrationForAdminAction(executionEventId, action.args, rawMessage);
+        senderId = normalizeOptionalText(registration.sender_id);
+      }
+      const target = await resolveManualTargetFromRecentConversation({
+        eventId: executionEventId,
+        senderId,
+        externalId: normalizeOptionalText(action.args.external_id),
+        platform: normalizeChannelPlatformArg(action.args.platform),
+      });
+      Object.assign(action.args, { sender_id: senderId, external_id: target.externalId, platform: target.platform });
+    }
+    const event = await appDb.getEventById(executionEventId);
+    const code = randomBytes(4).toString("hex");
+    if (pendingAdminAgentWrites.size >= 500 && !pendingAdminAgentWrites.has(historyScopeKey)) {
+      const oldest = pendingAdminAgentWrites.keys().next().value;
+      if (oldest) pendingAdminAgentWrites.delete(oldest);
+    }
+    pendingAdminAgentWrites.set(historyScopeKey, {
+      code, selectedEventId: requestedEventId, eventId: executionEventId, organizationId, action,
+      message, expiresAt: Date.now() + 5 * 60_000,
+    });
+    const proposed = Object.entries(action.args).filter(([key]) => key !== "event_id")
+      .map(([key, value]) => key + " = " + (typeof value === "string" ? value : JSON.stringify(value)));
+    const reply = [
+      "ขอยืนยันก่อนดำเนินการครับ: " + ADMIN_AGENT_ACTION_POLICY_LABEL[action.name],
+      action.name !== "create_event" && event ? "อีเวนต์: " + event.name : "",
+      proposed.length ? proposed.join("\n") : "รายละเอียด: " + message,
+      "พิมพ์ “ยืนยัน " + code + "” หรือ “ยกเลิก " + code + "” ภายใน 5 นาที",
+    ].filter(Boolean).join("\n");
+    appendAdminAgentSharedHistory(historyScopeKey, "user", message);
+    appendAdminAgentSharedHistory(historyScopeKey, "model", reply);
+    return {
+      reply, action, result: { pending_confirmation: true, confirmation_code: code },
+      meta: plan.meta, eventId: executionEventId, targetType: "event", targetId: executionEventId,
+    };
+  }
+  const execution = await executeAdminAgentToolCall(executionEventId, action, approvedWrite?.message ?? rawMessage, {
     policy: executionPolicy,
     historyScopeKey,
     actorUserId: options.actorUserId,
     organizationId,
+    reportTone: executionSettings.admin_agent_report_tone,
+    canReadReviewDetails: options.canReadReviewDetails,
+    onProgress: options.onProgress,
   });
-  if (action.name === "get_event_overview" || action.name === "find_event") {
-    const result = execution.result as { query?: string; total_matches?: number };
-    if (action.name === "get_event_overview" || result.query) {
+  if (action.name === "get_event_overview" || action.name === "find_event" || action.name === "inspect_event_operations") {
+    const result = execution.result as { query?: string; total_matches?: number; checked?: AdminAgentProgress[] };
+    const eventRead = action.name === "get_event_overview" || result.checked?.includes("event");
+    if (eventRead || result.query) {
       if (adminAgentVerifiedEventByScope.size >= 500 && !adminAgentVerifiedEventByScope.has(historyScopeKey)) {
         const oldest = adminAgentVerifiedEventByScope.keys().next().value;
         if (oldest) adminAgentVerifiedEventByScope.delete(oldest);
       }
       adminAgentVerifiedEventByScope.set(historyScopeKey, {
         selectedEventId: requestedEventId,
-        eventId: action.name === "get_event_overview" || result.total_matches === 1 ? execution.targetId : null,
+        eventId: eventRead || result.total_matches === 1 ? execution.targetId : null,
       });
     }
   }
@@ -23686,6 +23864,19 @@ async function startServer() {
     requireEventScope({ bodyKey: "event_id", allowDefault: true, allowCheckinAccess: false }),
     adminAgentRateLimit,
     async (req: AuthenticatedRequest, res) => {
+    const wantsProgress = req.get("accept")?.includes("application/x-ndjson");
+    const publishStep = (stage: AdminAgentProgress) => {
+      if (!wantsProgress || res.destroyed || res.writableEnded) return;
+      if (!res.headersSent) res.status(200).set({
+        "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "private, no-store", "X-Accel-Buffering": "no",
+      });
+      res.write(JSON.stringify({ type: "progress", stage }) + "\n");
+    };
+    const sendFinal = (payload: Record<string, unknown>, status = 200) => {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.headersSent) return res.end(JSON.stringify({ type: "result", payload }) + "\n");
+      return res.status(status).json(payload);
+    };
     try {
       const body = readObjectBody(req);
       const issues: ValidationIssue[] = [];
@@ -23730,6 +23921,8 @@ async function startServer() {
           metadata: { mode: "ui" },
           historyScopeKey: `ui:${req.auth?.user.id || "anonymous"}`,
           forceSingleEvent: Boolean(req.auth?.user && isEventScopedUser(req.auth.user)),
+          canReadReviewDetails: req.auth?.user.role === "owner" || req.auth?.user.role === "admin",
+          onProgress: wantsProgress ? publishStep : undefined,
         });
         const effectiveEventId = normalizeOptionalText(execution.eventId) || requestedEventId;
 
@@ -23748,7 +23941,7 @@ async function startServer() {
             result: summarizeAdminAgentResultForAudit(execution.result),
           },
         );
-        return res.json({
+        return sendFinal({
           reply: execution.reply,
           action: execution.action,
           result: execution.result,
@@ -23770,13 +23963,13 @@ async function startServer() {
             error: errorMessage,
           },
         );
-        return res.status(getAdminAgentErrorStatusCode(errorMessage)).json({ error: errorMessage });
+        return sendFinal({ error: errorMessage }, getAdminAgentErrorStatusCode(errorMessage));
       }
     } catch (error) {
       console.error("Admin agent chat error:", error);
       const message = error instanceof Error ? error.message : "Failed to process admin agent request";
       const status = /OPENROUTER_API_KEY/.test(message) ? 400 : 500;
-      return res.status(status).json({ error: message });
+      return sendFinal({ error: message }, status);
     }
     },
   );

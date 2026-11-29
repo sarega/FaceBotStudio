@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.44",date:"2026-11-29",title:"Admin Agent event inspection",features:["Check event, registration and payment records in one request","Show progress and open the slip review queue","Confirm agent edits and outbound messages","Choose a friendly or concise report tone"]},
   {version:"0.11.43",date:"2026-11-29",title:"AI Management Center",features:["Owner-only AI management with explicit admin access","OpenRouter credit balance and token usage","Daily and monthly usage, model and function breakdown","Centralized model assignments"]},
   {version:"0.11.42",date:"2026-11-29",title:"Event calendar, translations and Admin Agent",features:["Update selected translations while preserving manual edits","Set weekly sessions with cancellations and rescheduling","Keep Admin Agent in a floating window","Verify event dates and attendee answers against Jad108"]},
   {version:"0.11.41",date:"2026-11-28",title:"One-click slip reconciliation",features:["Scan all stored slips automatically","Progress, stop and resume","Only show date and amount exceptions","Confirm selected corrections in bulk"]},

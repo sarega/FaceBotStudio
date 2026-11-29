@@ -110,6 +110,17 @@ export function AgentSetupScreen({
 
         {!agentRuntimeCollapsed && (
           <>
+            <label className="block text-xs font-semibold text-slate-600">
+              โทนรายงานตรวจงาน
+              <select value={settings.admin_agent_report_tone === "concise" ? "concise" : "friendly"}
+                onChange={event => onSettingsChange({ ...settings, admin_agent_report_tone: event.target.value })}
+                disabled={!canEditSettings}
+                className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                <option value="friendly">เป็นกันเอง</option>
+                <option value="concise">กระชับ ตรงประเด็น</option>
+              </select>
+            </label>
+
             <section className="space-y-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
               <div>
                 <h4 className="text-sm font-semibold text-slate-800">Public Bot Settings · Current Event</h4>

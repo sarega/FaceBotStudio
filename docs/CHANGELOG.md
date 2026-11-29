@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.44 - 2026-11-29
+
+- Inspect an event's schedule, registrations and payment status in one Admin Agent request, with live progress and priorities based on current records.
+- Give authorized staff a shortcut to the slip review queue and flag sections the agent could not verify.
+- Require in-app confirmation before executing agent-proposed edits or outbound messages.
+- Offer friendly and concise tones for event inspection reports.
+
 ## 0.11.43 - 2026-11-29
 
 - Add AI Management to Settings Center, restricted to platform owner and explicitly authorized unrestricted administrators.

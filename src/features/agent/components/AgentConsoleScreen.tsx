@@ -51,6 +51,8 @@ type AdminAgentChatMessage = {
   ticketPngUrl?: string;
   ticketSvgUrl?: string;
   csvDownloadUrl?: string;
+  confirmationCode?: string;
+  inspectionReview?: { eventId: string; reference: string };
 };
 
 type AdminAgentCommandTemplate = {
@@ -107,6 +109,8 @@ type AgentConsoleScreenProps = {
   applyAdminAgentCommand: (command: string) => void;
   adminAgentMessages: AdminAgentChatMessage[];
   adminAgentTyping: boolean;
+  adminAgentProgress: string;
+  onOpenInspectionReview?: (review: { eventId: string; reference: string }) => void;
   adminAgentScrollRef: RefObject<HTMLDivElement | null>;
   adminAgentBottomRef: RefObject<HTMLDivElement | null>;
   formatAdminActionLabel: (actionName: string) => string;
@@ -129,9 +133,17 @@ type AgentConsoleScreenProps = {
   onToggleAdminCommandPalette: () => void;
   adminAgentInputText: string;
   onAdminAgentInputTextChange: (value: string) => void;
-  onAdminAgentSend: () => unknown;
+  onAdminAgentSend: (message?: string) => unknown;
   adminAgentConsoleQuickTemplates: AdminAgentCommandTemplate[];
 };
+
+const progressLabels = new Map([
+  ["event", "กำลังตรวจการตั้งค่าอีเวนต์"],
+  ["registration", "กำลังตรวจประเภททะเบียน"],
+  ["counts", "กำลังตรวจยอดลงทะเบียน"],
+  ["payments", "กำลังตรวจยอดลงทะเบียนและการชำระเงิน"],
+  ["review", "กำลังดูคิวตรวจสลิป"],
+]);
 
 export function AgentConsoleScreen({
   isAgentMobileFocusMode,
@@ -159,6 +171,8 @@ export function AgentConsoleScreen({
   applyAdminAgentCommand,
   adminAgentMessages,
   adminAgentTyping,
+  adminAgentProgress,
+  onOpenInspectionReview,
   adminAgentScrollRef,
   adminAgentBottomRef,
   formatAdminActionLabel,
@@ -483,6 +497,21 @@ export function AgentConsoleScreen({
                 )}
               </div>
             )}
+            {(message.confirmationCode || (message.inspectionReview && onOpenInspectionReview)) && (
+              <div className="flex flex-wrap gap-2">
+                {message.confirmationCode && <>
+                  <button type="button" disabled={adminAgentTyping} onClick={() => void onAdminAgentSend("ยืนยัน " + message.confirmationCode)}
+                    className="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">ยืนยันดำเนินการ</button>
+                  <button type="button" disabled={adminAgentTyping} onClick={() => void onAdminAgentSend("ยกเลิก " + message.confirmationCode)}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-50">ยกเลิก</button>
+                </>}
+                {message.inspectionReview && onOpenInspectionReview && <button type="button"
+                  onClick={() => { if (message.inspectionReview) onOpenInspectionReview(message.inspectionReview); }}
+                  className="rounded-lg border border-violet-300 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:text-violet-200">
+                  {message.inspectionReview.reference ? "เปิด " + message.inspectionReview.reference : "เปิดคิวตรวจสลิป"}
+                </button>}
+              </div>
+            )}
             {message.role === "agent" && message.actionName && (
               <StatusLine
                 className="ml-2 pb-2"
@@ -497,7 +526,8 @@ export function AgentConsoleScreen({
 
         {adminAgentTyping && (
           <div className="mb-4 flex justify-start">
-            <div className="agent-typing-bubble flex gap-1 rounded-2xl rounded-bl-none border border-slate-100 bg-white px-4 py-3">
+            <div role="status" className="agent-typing-bubble flex items-center gap-1 rounded-2xl rounded-bl-none border border-slate-100 bg-white px-4 py-3">
+              {progressLabels.has(adminAgentProgress) && <span className="mr-2 text-xs">{progressLabels.get(adminAgentProgress)}</span>}
               <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-300" />
               <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-300 [animation-delay:0.2s]" />
               <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-300 [animation-delay:0.4s]" />

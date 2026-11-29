@@ -118,21 +118,53 @@ export async function getChatResponse(
   return data as ChatResponse;
 }
 
+async function readAdminAgentProgress(res: Response, onProgress?: (stage: string) => void) {
+  if (!res.headers.get("content-type")?.includes("application/x-ndjson")) {
+    return res.json().catch(() => ({}));
+  }
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("ไม่ได้รับผลจาก Admin Agent");
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      if (done && pending.trim()) lines.push(pending);
+      for (const raw of lines) {
+        if (!raw.trim()) continue;
+        const frame = JSON.parse(raw);
+        if (frame.type === "progress" && typeof frame.stage === "string") onProgress?.(frame.stage);
+        if (frame.type === "result") return frame.payload;
+      }
+      if (done) break;
+    }
+    throw new Error("การเชื่อมต่อกับ Admin Agent สิ้นสุดก่อนส่งผล");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function getAdminAgentResponse(
   message: string,
   settings: any,
   history: ChatHistoryMessage[],
   eventId?: string,
   attachments: AdminAgentImageAttachment[] = [],
+  onProgress?: (stage: string) => void,
 ): Promise<AdminAgentResponse> {
+  const headers = buildJsonPostHeaders();
+  if (onProgress) headers.set("Accept", "application/x-ndjson, application/json");
   const res = await fetch("/api/admin-agent/chat", {
     method: "POST",
-    headers: buildJsonPostHeaders(),
+    headers,
     body: JSON.stringify({ message, settings, history, event_id: eventId, attachments }),
   });
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
+  const data = await readAdminAgentProgress(res, onProgress);
+  if (!res.ok || typeof data?.error === "string") {
     const message = typeof data?.error === "string" && data.error.trim()
       ? data.error
       : `Admin Agent request failed (${res.status})`;
