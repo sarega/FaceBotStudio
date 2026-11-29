@@ -1,3 +1,4 @@
+import { eventTextFingerprint } from "../../src/lib/eventLocalization";
 import { reportNames } from "../../src/lib/reportFilenames";
 import type { ReportKind } from "../../src/lib/registrationReportKinds";
 import sharp from "sharp";
@@ -86,6 +87,15 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
           return Promise.reject(new Error("Unexpected network request from the isolated payment fixture"));
         }
         const request = JSON.parse(options.body);
+        if (request.messages?.[0]?.content?.startsWith?.("Translate public event content")) {
+          const source = JSON.parse(request.messages[1].content);
+          return Promise.resolve(Response.json({
+            model: "fixture/translation", usage: { prompt_tokens: 5, completion_tokens: 2, cost: 0 },
+            choices: [{ message: { content: JSON.stringify(Object.fromEntries(
+              Object.entries(source).map(([name, value]) => [name, "translated " + value]),
+            )) } }],
+          }));
+        }
         if (request.provider?.zdr !== true || request.provider?.data_collection !== "deny" ||
             !request.messages[0].content[1].image_url.url.startsWith("data:image/")) {
           return Promise.resolve(Response.json({}, { status: 400 }));
@@ -195,6 +205,33 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal((await updateAi(ownerHeaders, { grants: [] })).status, 200);
     assert.equal((await fetch(aiPath, { headers: staffCreateHeaders })).status, 403);
     assert.equal((await fetch(origin + "/api/llm/usage-summary?event_id=" + event.id, { headers: staffCreateHeaders })).status, 403);
+
+    const translate = (eventId: string, headers: Record<string, string>) =>
+      fetch(`${origin}/api/events/${eventId}/translate-content`, {
+        method: "POST", headers,
+        body: JSON.stringify({ source: "th", target: "en", segments: { event_name_0: "ตัวอย่าง" } }),
+      });
+    assert.equal((await translate(event.id, previewHeaders)).status, 403);
+    const translation = await translate(event.id, ownerHeaders);
+    assert.equal(translation.status, 200, await translation.clone().text());
+    assert.deepEqual((await translation.json()).segments, { event_name_0: "translated ตัวอย่าง" });
+
+    const writeTranslations = () => fetch(`${origin}/api/events/${event.id}/translations`, {
+      method: "PUT", headers: ownerHeaders,
+      body: JSON.stringify({
+        expected: eventTextFingerprint(""),
+        translations: JSON.stringify({ en: { status: "draft", fields: { event_name: "Fixture translation" } } }),
+      }),
+    });
+    assert.equal((await writeTranslations()).status, 200);
+    assert.equal((await writeTranslations()).status, 409);
+
+    const rosterPage = await fetch(`${origin}/api/registrations?event_id=${event.id}&limit=5&offset=0`, { headers: staffCreateHeaders });
+    assert.equal(rosterPage.status, 200);
+    assert.equal(rosterPage.headers.get("X-Registration-Page-Size"), "5");
+    assert.equal(rosterPage.headers.get("X-Registration-Has-More"), "false");
+    assert.deepEqual(await rosterPage.json(), []);
+    assert.equal((await fetch(`${origin}/api/registrations?event_id=${foreignAiEvent.id}`, { headers: staffCreateHeaders })).status, 403);
 
     const profilePayload = { display_name: "  ผู้ดูแลทีม  ", id: "another-user", username: "changed", role: "owner" };
     assert.equal((await patchProfile(profilePayload, { "Content-Type": "application/json" })).status, 401);

@@ -7,7 +7,7 @@ Branch `perf/phase01-polling`. Baseline and verified remote main on 2026-11-30 (
 | 01 | Local acceptance checks passed | Polling policy, request ordering, Chrome regression, TypeScript, build. See checkpoint below. |
 | 03 | Local acceptance checks passed | npm gates, test-only CI, verified disposable PostgreSQL 16 run and coverage baseline. |
 | 02 | Local acceptance checks passed | Shared OpenRouter gateway, model ownership, organization-scoped ledger and separate account/key limits. |
-| 04 | Pending | Map route dependencies and extract cohesive backend domains. |
+| 04 | Local acceptance checks passed | Nine focused route modules, unchanged ordered route manifest, real PDF smoke. |
 | 05 | Pending | Measure App state and effects, then extract ownership by workflow. |
 | 06 | Pending | Compare manifest and initial transfer, then verify dependency and asset usage. |
 | 07 | Pending | Set up adapter parity and migration fixtures, then measure queries. |
@@ -110,3 +110,13 @@ Owners in the platform organization retain access and may grant or revoke unrest
 - Lint, typecheck and build passed. The offline suite passed 170 tests with three optional PostgreSQL skips. A fresh disposable PostgreSQL 16 run passed 5 tests including ledger and Bangkok time grouping.
 - Real account credentials, provider response variance and production usage traffic remain unverified. No paid provider requests were made.
 - Revert the Phase 02 checkpoint to restore prior application behavior. Retain the ledger rows already written because they represent historical usage. Phase 04 begins with the route and dependency manifest and extracts AI Management without altering its middleware order.
+
+## Phase 04 checkpoint — 2026-11-30
+
+Base `4a8d524`. [Route inventory](TECHNICAL_DEBT_ROUTES.md) records 268 registrations and the dependency map. The ordered TypeScript manifest compares the registered methods, paths and route-local middleware from the original composition root with the extracted modules. No differences. The test runs in the standard regression gate.
+
+Moved 30 route registrations into nine focused modules. `server.ts` fell from 24,724 to 24,099 lines (625 fewer). The module for roster reads delegates pagination and count assembly to an Express-independent service. Shared request types live in `backend/http/requestTypes.ts`. Modules take explicit storage, authentication, audit and runtime dependencies. They register routes at the original position. Global middleware, workers, and financial write transactions stay at the existing composition sites.
+
+HTTP fixtures verify scoped roster pagination, translation and stale-write rejection, staff permissions, organization-scoped AI settings, notification state, and payment lifecycle across the moved routes. Real Chromium smoke tests also covered transfer and logistics PDFs with synthetic payment data. The final offline gate passed 171 tests with three optional PostgreSQL skips. Lint, typecheck and build passed. Existing localhost Vite HMR port warnings do not affect fixture HTTP or browser results.
+
+The remainder of the composition root still owns large payment mutation and provider webhook implementations. They remain candidates for subsequent bounded extractions. Revert the Phase 04 checkpoint to roll back the route move. Next is Phase 05 frontend ownership and lifecycle.
