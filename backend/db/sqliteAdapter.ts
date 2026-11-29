@@ -164,6 +164,13 @@ function parseEmbeddingVector(value: unknown) {
   }
 }
 
+const llmCostKnownSql = `COALESCE(
+  CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.cost_known') END,
+  estimated_cost_usd > 0
+)`;
+const llmUnknownCostCountSql = `COUNT(CASE WHEN NOT (${llmCostKnownSql}) THEN 1 END) AS unknown_cost_count`;
+const llmUsageScopeSql = "event_id IN (SELECT id FROM events WHERE organizer_id = ?)";
+
 function emptyLlmUsageTotals(): LlmUsageTotalsRow {
   return {
     request_count: 0,
@@ -171,6 +178,7 @@ function emptyLlmUsageTotals(): LlmUsageTotalsRow {
     completion_tokens: 0,
     total_tokens: 0,
     estimated_cost_usd: 0,
+    unknown_cost_count: 0,
     last_used_at: null,
   };
 }
@@ -183,6 +191,7 @@ function mapLlmUsageTotalsRow(row?: Record<string, unknown>) {
     completion_tokens: Number(row.completion_tokens || 0),
     total_tokens: Number(row.total_tokens || 0),
     estimated_cost_usd: Number(row.estimated_cost_usd || 0),
+    unknown_cost_count: Number(row.unknown_cost_count || 0),
     last_used_at: typeof row.last_used_at === "string" ? row.last_used_at : null,
   } satisfies LlmUsageTotalsRow;
 }
@@ -4892,25 +4901,25 @@ export class SqliteAppDatabase implements AppDatabase {
     );
   }
 
-  async getLlmUsageDetails(){
-    const daily = this.db.prepare(`SELECT strftime('%Y-%m-%d',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 31`).all() as Record<string,unknown>[];
-    const monthly = this.db.prepare(`SELECT strftime('%Y-%m',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 12`).all() as Record<string,unknown>[];
-    const sources = this.db.prepare(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY source ORDER BY estimated_cost_usd DESC`).all() as Record<string,unknown>[];
-    const recent = this.db.prepare(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,estimated_cost_usd,created_at FROM llm_usage_events ORDER BY created_at DESC,id DESC LIMIT 100`).all() as Record<string,unknown>[];
+  async getLlmUsageDetails(organizationId: string){
+    const daily = this.db.prepare(`SELECT strftime('%Y-%m-%d',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY 1 ORDER BY 1 DESC LIMIT 31`).all(organizationId) as Record<string,unknown>[];
+    const monthly = this.db.prepare(`SELECT strftime('%Y-%m',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY 1 ORDER BY 1 DESC LIMIT 12`).all(organizationId) as Record<string,unknown>[];
+    const sources = this.db.prepare(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY source ORDER BY estimated_cost_usd DESC`).all(organizationId) as Record<string,unknown>[];
+    const recent = this.db.prepare(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,CASE WHEN ${llmCostKnownSql} THEN estimated_cost_usd END AS estimated_cost_usd,created_at FROM llm_usage_events WHERE ${llmUsageScopeSql} ORDER BY created_at DESC,id DESC LIMIT 100`).all(organizationId) as Record<string,unknown>[];
     return {daily,monthly,sources,recent};
   }
 
-  async getLlmUsageSummary(eventId?: string) {
+  async getLlmUsageSummary(organizationId: string, eventId?: string) {
     const overallRow = this.db.prepare(
       `SELECT
         COUNT(*) AS request_count,
         COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
         COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
         COALESCE(SUM(total_tokens), 0) AS total_tokens,
-        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
         MAX(created_at) AS last_used_at
-       FROM llm_usage_events`,
-    ).get() as Record<string, unknown> | undefined;
+       FROM llm_usage_events WHERE ${llmUsageScopeSql}`,
+    ).get(organizationId) as Record<string, unknown> | undefined;
 
     const selectedEventRow = eventId
       ? this.db.prepare(
@@ -4919,11 +4928,11 @@ export class SqliteAppDatabase implements AppDatabase {
             COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
             COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
             COALESCE(SUM(total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
             MAX(created_at) AS last_used_at
            FROM llm_usage_events
-           WHERE event_id = ?`,
-        ).get(String(eventId || "").trim()) as Record<string, unknown> | undefined
+           WHERE ${llmUsageScopeSql} AND event_id = ?`,
+        ).get(organizationId, eventId.trim()) as Record<string, unknown> | undefined
       : undefined;
 
     const overallModels = this.db.prepare(
@@ -4934,13 +4943,14 @@ export class SqliteAppDatabase implements AppDatabase {
         COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
         COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
         COALESCE(SUM(total_tokens), 0) AS total_tokens,
-        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
         MAX(created_at) AS last_used_at
        FROM llm_usage_events
+       WHERE ${llmUsageScopeSql}
        GROUP BY provider, model
        ORDER BY total_tokens DESC, estimated_cost_usd DESC, request_count DESC
        LIMIT 5`,
-    ).all() as Array<Record<string, unknown>>;
+    ).all(organizationId) as Array<Record<string, unknown>>;
 
     const selectedEventModels = eventId
       ? this.db.prepare(
@@ -4951,14 +4961,14 @@ export class SqliteAppDatabase implements AppDatabase {
             COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
             COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
             COALESCE(SUM(total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
             MAX(created_at) AS last_used_at
            FROM llm_usage_events
-           WHERE event_id = ?
+           WHERE ${llmUsageScopeSql} AND event_id = ?
            GROUP BY provider, model
            ORDER BY total_tokens DESC, estimated_cost_usd DESC, request_count DESC
            LIMIT 5`,
-        ).all(String(eventId || "").trim()) as Array<Record<string, unknown>>
+        ).all(organizationId, eventId.trim()) as Array<Record<string, unknown>>
       : [];
 
     return {

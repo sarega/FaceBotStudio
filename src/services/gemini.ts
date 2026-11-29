@@ -89,7 +89,7 @@ export type AdminAgentResponse = {
       prompt_tokens: number;
       completion_tokens: number;
       total_tokens: number;
-      estimated_cost_usd: number;
+      estimated_cost_usd: number | null;
     };
   };
 };

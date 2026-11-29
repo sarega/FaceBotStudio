@@ -475,6 +475,7 @@ export interface LlmUsageTotals {
   completion_tokens: number;
   total_tokens: number;
   estimated_cost_usd: number;
+  unknown_cost_count: number;
   last_used_at: string | null;
 }
 

@@ -162,6 +162,13 @@ function parseEmbeddingVector(value: unknown) {
   }
 }
 
+const llmCostKnownSql = `COALESCE(
+  CASE WHEN metadata->>'cost_known' IN ('true', 'false') THEN (metadata->>'cost_known')::boolean END,
+  estimated_cost_usd > 0
+)`;
+const llmUnknownCostCountSql = `COUNT(CASE WHEN NOT (${llmCostKnownSql}) THEN 1 END) AS unknown_cost_count`;
+const llmUsageScopeSql = "event_id IN (SELECT id FROM events WHERE organizer_id = $1)";
+
 function emptyLlmUsageTotals(): LlmUsageTotalsRow {
   return {
     request_count: 0,
@@ -169,6 +176,7 @@ function emptyLlmUsageTotals(): LlmUsageTotalsRow {
     completion_tokens: 0,
     total_tokens: 0,
     estimated_cost_usd: 0,
+    unknown_cost_count: 0,
     last_used_at: null,
   };
 }
@@ -181,6 +189,7 @@ function mapLlmUsageTotalsRow(row?: Record<string, unknown>) {
     completion_tokens: Number(row.completion_tokens || 0),
     total_tokens: Number(row.total_tokens || 0),
     estimated_cost_usd: Number(row.estimated_cost_usd || 0),
+    unknown_cost_count: Number(row.unknown_cost_count || 0),
     last_used_at: typeof row.last_used_at === "string" ? row.last_used_at : null,
   } satisfies LlmUsageTotalsRow;
 }
@@ -4334,24 +4343,25 @@ export class PostgresAppDatabase implements AppDatabase {
     );
   }
 
-  async getLlmUsageDetails(){
-    const daily = (await this.pool.query<Record<string,unknown>>(`SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok','YYYY-MM-DD') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 31`)).rows;
-    const monthly = (await this.pool.query<Record<string,unknown>>(`SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok','YYYY-MM') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 12`)).rows;
-    const sources = (await this.pool.query<Record<string,unknown>>(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY source ORDER BY estimated_cost_usd DESC`)).rows;
-    const recent = (await this.pool.query<Record<string,unknown>>(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,estimated_cost_usd,created_at FROM llm_usage_events ORDER BY created_at DESC,id DESC LIMIT 100`)).rows;
+  async getLlmUsageDetails(organizationId: string){
+    const daily = (await this.pool.query<Record<string,unknown>>(`SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok','YYYY-MM-DD') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY 1 ORDER BY 1 DESC LIMIT 31`, [organizationId])).rows;
+    const monthly = (await this.pool.query<Record<string,unknown>>(`SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok','YYYY-MM') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY 1 ORDER BY 1 DESC LIMIT 12`, [organizationId])).rows;
+    const sources = (await this.pool.query<Record<string,unknown>>(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY source ORDER BY estimated_cost_usd DESC`, [organizationId])).rows;
+    const recent = (await this.pool.query<Record<string,unknown>>(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,CASE WHEN ${llmCostKnownSql} THEN estimated_cost_usd END AS estimated_cost_usd,created_at FROM llm_usage_events WHERE ${llmUsageScopeSql} ORDER BY created_at DESC,id DESC LIMIT 100`, [organizationId])).rows;
     return {daily,monthly,sources,recent};
   }
 
-  async getLlmUsageSummary(eventId?: string) {
+  async getLlmUsageSummary(organizationId: string, eventId?: string) {
     const overallResult = await this.pool.query<Record<string, unknown>>(
       `SELECT
         COUNT(*) AS request_count,
         COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
         COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
         COALESCE(SUM(total_tokens), 0) AS total_tokens,
-        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
         MAX(created_at)::text AS last_used_at
-       FROM llm_usage_events`,
+       FROM llm_usage_events WHERE ${llmUsageScopeSql}`,
+      [organizationId],
     );
 
     const selectedEventResult = eventId
@@ -4361,11 +4371,11 @@ export class PostgresAppDatabase implements AppDatabase {
             COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
             COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
             COALESCE(SUM(total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
             MAX(created_at)::text AS last_used_at
            FROM llm_usage_events
-           WHERE event_id = $1`,
-          [String(eventId || "").trim()],
+           WHERE ${llmUsageScopeSql} AND event_id = $2`,
+          [organizationId, eventId.trim()],
         )
       : null;
 
@@ -4377,12 +4387,14 @@ export class PostgresAppDatabase implements AppDatabase {
         COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
         COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
         COALESCE(SUM(total_tokens), 0) AS total_tokens,
-        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
         MAX(created_at)::text AS last_used_at
        FROM llm_usage_events
+       WHERE ${llmUsageScopeSql}
        GROUP BY provider, model
        ORDER BY total_tokens DESC, estimated_cost_usd DESC, request_count DESC
        LIMIT 5`,
+      [organizationId],
     );
 
     const selectedEventModelsResult = eventId
@@ -4394,14 +4406,14 @@ export class PostgresAppDatabase implements AppDatabase {
             COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
             COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
             COALESCE(SUM(total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
             MAX(created_at)::text AS last_used_at
            FROM llm_usage_events
-           WHERE event_id = $1
+           WHERE ${llmUsageScopeSql} AND event_id = $2
            GROUP BY provider, model
            ORDER BY total_tokens DESC, estimated_cost_usd DESC, request_count DESC
            LIMIT 5`,
-          [String(eventId || "").trim()],
+          [organizationId, eventId.trim()],
         )
       : null;
 

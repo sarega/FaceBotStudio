@@ -1058,7 +1058,7 @@ export interface RecordLlmUsageInput {
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;
-  estimated_cost_usd?: number;
+  estimated_cost_usd?: number | null;
   metadata?: Record<string, unknown>;
 }
 
@@ -1068,6 +1068,7 @@ export interface LlmUsageTotalsRow {
   completion_tokens: number;
   total_tokens: number;
   estimated_cost_usd: number;
+  unknown_cost_count: number;
   last_used_at: string | null;
 }
 
@@ -1340,8 +1341,8 @@ export interface AppDatabase {
   recordAuditLog(entry: AuditLogEntryInput): Promise<void>;
   listAuditLogs(limit: number): Promise<AuditLogRow[]>;
   recordLlmUsage(entry: RecordLlmUsageInput): Promise<void>;
-  getLlmUsageSummary(eventId?: string): Promise<LlmUsageSummaryRow>;
-  getLlmUsageDetails(): Promise<{daily:Record<string,unknown>[];monthly:Record<string,unknown>[];sources:Record<string,unknown>[];recent:Record<string,unknown>[]}>;
+  getLlmUsageSummary(organizationId: string, eventId?: string): Promise<LlmUsageSummaryRow>;
+  getLlmUsageDetails(organizationId: string): Promise<{daily:Record<string,unknown>[];monthly:Record<string,unknown>[];sources:Record<string,unknown>[];recent:Record<string,unknown>[]}>;
   listCheckinSessions(eventId: string): Promise<CheckinSessionRow[]>;
   createCheckinSession(input: CreateCheckinSessionInput): Promise<CheckinSessionRow>;
   getCheckinSessionByTokenHash(tokenHash: string): Promise<CheckinSessionRow | undefined>;

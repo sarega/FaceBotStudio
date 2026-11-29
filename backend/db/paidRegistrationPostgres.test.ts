@@ -136,6 +136,24 @@ test("PostgreSQL paid schema initializes from an empty database", {
     const applied = await fixture.query<{ name: string }>("SELECT name FROM schema_migrations");
     assert.deepEqual(applied.rows.map(({ name }) => name).sort(), migrations);
     assert.ok(await db.getEventById("evt_default"));
+    await db.recordLlmUsage({
+      event_id: "evt_default", source: "fixture", provider: "openrouter", model: "test/model",
+      estimated_cost_usd: null, metadata: { cost_known: false }, total_tokens: 7,
+    });
+    await db.recordLlmUsage({
+      event_id: "evt_default", source: "fixture", provider: "openrouter", model: "test/model",
+      estimated_cost_usd: 0, metadata: { cost_known: true }, total_tokens: 3,
+    });
+    await fixture.query("UPDATE llm_usage_events SET created_at = '2026-11-30T17:30:00Z'");
+    const usage = await db.getLlmUsageSummary("org_default", "evt_default");
+    assert.equal(usage.selected_event.total_tokens, 10);
+    assert.equal(usage.selected_event.unknown_cost_count, 1);
+    const details = await db.getLlmUsageDetails("org_default");
+    assert.equal(details.recent.length, 2);
+    assert.equal(details.daily[0].period, "2026-12-01");
+    assert.equal(details.monthly[0].period, "2026-12");
+    assert.ok(details.recent.some(row => row.estimated_cost_usd === null));
+    assert.equal((await db.getLlmUsageSummary("foreign-org", "evt_default")).selected_event.total_tokens, 0);
     const coordinator = await db.createUser({
       username: "logistics-fixture", display_name: "Logistics", password_hash: "fixture",
       role: "logistics", assigned_event_ids: ["evt_default"],

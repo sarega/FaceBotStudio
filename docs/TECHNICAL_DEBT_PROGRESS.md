@@ -6,7 +6,7 @@ Branch `perf/phase01-polling`. Baseline and verified remote main on 2026-11-30 (
 | --- | --- | --- |
 | 01 | Local acceptance checks passed | Polling policy, request ordering, Chrome regression, TypeScript, build. See checkpoint below. |
 | 03 | Local acceptance checks passed | npm gates, test-only CI, verified disposable PostgreSQL 16 run and coverage baseline. |
-| 02 | Pending | Review model precedence, delegated access, shared provider calls and historical usage. |
+| 02 | Local acceptance checks passed | Shared OpenRouter gateway, model ownership, organization-scoped ledger and separate account/key limits. |
 | 04 | Pending | Map route dependencies and extract cohesive backend domains. |
 | 05 | Pending | Measure App state and effects, then extract ownership by workflow. |
 | 06 | Pending | Compare manifest and initial transfer, then verify dependency and asset usage. |
@@ -84,3 +84,29 @@ ESLint checks Hook order, unreachable statements and duplicate switch labels acr
 - A disposable PostgreSQL 16 cluster run passed 5 tests including the three PostgreSQL-only cases and stopped cleanly. No persisted application database or provider was used.
 - ESLint, TypeScript, clean install and build passed locally. The existing Vite large-chunk warning persists. The workflow is committed locally, so hosted CI has not run.
 - Revert the Phase 03 checkpoint to remove the test runner, lint and CI configuration. Continue with Phase 02 provider and model inventory.
+
+## Phase 02 checkpoint — 2026-11-30
+
+Base `1c407e9`. Consolidated provider routing in `backend/ai`, retained server-side configuration, and used the existing usage table and metadata in both adapters. There is no schema migration in this checkpoint.
+
+| Call path | Model precedence and handling |
+| --- | --- |
+| Event chatbot, staff Test Console, context optimizer, outreach and seat map | Event override → global chatbot → configured OpenRouter default. The console accepts draft prompts while using the assigned model. |
+| Admin Agent planner | Agent override → event chatbot resolution. Agent and chatbot calls retain tool messages and correlated request metadata. |
+| Slip Scanner | AI Management override → server slip environment value → server default. Keeps no-data-collection and zero-data-retention routing requirements and 15s timeout. |
+| Event Translation | AI Management override → server translation environment value → server default. Keeps segmented content and response validation. |
+| Knowledge embedding worker and retrieval | Existing server embedding model and fallback chain. AI Management displays the model. Changing it operationally requires re-embedding the affected documents. |
+
+Eight billable request call sites moved from inline OpenRouter URLs to a single JSON gateway. The pre-existing chat retry and seat-map response repair remain. Every successful response and rejected response with billable usage evidence gets one ledger row. Cost is explicitly unknown when missing or invalid. Historical positive amounts are retained, and historical zeros without evidence are displayed as unknown. Rejected responses without usage and failures before receiving a response do not create speculative charges. A usage write failure logs the source, model and attempt and does not repeat the provider call. The migrated paths are non-streaming. A future streaming caller needs final usage accounting before integration. [OpenRouter API reference](https://openrouter.ai/docs/api_reference/overview)
+
+AI Management is the model write surface. The old settings route still saves compatible prompt and event edits while dropping obsolete model fields from payloads. Model-only writes use AI Management. Catalog-known modality mismatches are rejected, and valid custom routing IDs remain supported. Saves refresh only model fields in shared UI state. Organization totals live in AI Management, and authorized users can still explicitly refresh the event view in Context.
+
+Owners in the platform organization retain access and may grant or revoke unrestricted admins. Scoped staff, ungranted admins and foreign events are denied. Organization totals, recent rows and per-event usage include only matching event-attributed records. Historical unattributed rows remain stored. Account-wide balance and current API-key usage and limit have independent 30s success caches and independent failure states. [OpenRouter account credits](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) [OpenRouter current-key limits](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key)
+
+### Evidence and remaining checks
+
+- Focused offline gateway tests cover usage normalization, confirmed-billable retries, unknown costs, an explicit reported zero, failed writes, separate account/key responses, and the model precedence/capability policy. HTTP fixtures cover grant, denial, delegated writes, revocation, foreign-event exclusion, preserving assigned models across a stale settings save and Bangkok day/month boundaries.
+- The SQLite comparison used an in-memory 20,000-row ledger split evenly across two organizations, existing event/date index and 51 warm repetitions. The legacy unscoped aggregate scanned 20,000 rows at 0.663 ms median. The scoped aggregate includes unknown costs, indexes by event, and returned 10,000 rows at 2.082 ms median. The additional filtering and normalization had a small cost on this fixture. No indexes were added.
+- Lint, typecheck and build passed. The offline suite passed 170 tests with three optional PostgreSQL skips. A fresh disposable PostgreSQL 16 run passed 5 tests including ledger and Bangkok time grouping.
+- Real account credentials, provider response variance and production usage traffic remain unverified. No paid provider requests were made.
+- Revert the Phase 02 checkpoint to restore prior application behavior. Retain the ledger rows already written because they represent historical usage. Phase 04 begins with the route and dependency manifest and extracts AI Management without altering its middleware order.

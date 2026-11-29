@@ -2594,15 +2594,12 @@ const EVENT_CONTEXT_SETTINGS_KEYS = ["context"] as const satisfies ReadonlyArray
 
 const AI_SETTINGS_KEYS = [
   "global_system_prompt",
-  "global_llm_model",
-  "llm_model",
 ] as const satisfies ReadonlyArray<keyof Settings>;
 
 const AGENT_SETTINGS_KEYS = [
   "public_bot_sms_consent_enabled",
   "admin_agent_enabled",
   "admin_agent_system_prompt",
-  "admin_agent_model",
   "admin_agent_report_tone",
   "admin_agent_default_event_id",
   "admin_agent_policy_read_event",
@@ -3500,6 +3497,7 @@ export default function App() {
   const [llmModelsLoading, setLlmModelsLoading] = useState(false);
   const [llmModelsError, setLlmModelsError] = useState("");
   const [llmUsageSummary, setLlmUsageSummary] = useState<LlmUsageSummary | null>(null);
+  const [aiAccess, setAiAccess] = useState<{ gate: ReturnType<typeof createRefreshGate>; allowed: boolean }>();
   const [llmUsageLoading, setLlmUsageLoading] = useState(false);
   const [llmUsageError, setLlmUsageError] = useState("");
   const [scannerActive, setScannerActive] = useState(false);
@@ -3594,6 +3592,7 @@ export default function App() {
   workspaceGateRef.current = workspaceRefreshGate;
   const isCurrentWorkspace = (eventId: string) =>
     workspaceGateRef.current === workspaceRefreshGate && selectedEventIdRef.current === eventId;
+  const canManageAI = aiAccess?.gate === workspaceRefreshGate && aiAccess.allowed;
 
   const canRunTest = role === "owner" || role === "admin" || role === "operator";
   const canRunAgent = role === "owner" || role === "admin" || role === "operator";
@@ -3670,8 +3669,6 @@ export default function App() {
   const selectedDocumentForChunks = documents.find((document) => document.id === selectedDocumentForChunksId) || null;
   const activeLlmModel = settings.llm_model?.trim() || settings.global_llm_model?.trim() || "google/gemini-3-flash-preview";
   const selectedEventUsage = llmUsageSummary?.selected_event || null;
-  const overallLlmUsage = llmUsageSummary?.overall || null;
-  const selectedEventTopModel = llmUsageSummary?.selected_event_models?.[0] || null;
   const registeredCount = registrationCounts.registered;
   const cancelledCount = registrationCounts.cancelled;
   const checkedInCount = registrationCounts.checked_in;
@@ -5675,6 +5672,19 @@ export default function App() {
     if (activeTab === "design" && canManageKnowledge) void gate.run("documents", () => fetchDocuments(selectedEventId), 60000);
   }, [activeTab, authStatus, workspaceRefreshGate, selectedEventId, publicEventSlug, logisticsOnly, checkinAccessMode, canManageKnowledge]);
 
+  const viewingAISettings = activeTab === "settings" || activeTab === "design";
+  useEffect(() => {
+    if (!viewingAISettings || !canEditSettings || authStatus !== "authenticated" || publicEventSlug) return;
+    const controller = new AbortController();
+    void apiFetch("/api/ai-management/access", { signal: controller.signal })
+      .then(response => response.ok ? response.json() : { allowed: false })
+      .then(result => {
+        if (!controller.signal.aborted) setAiAccess({ gate: workspaceRefreshGate, allowed: result.allowed === true });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [viewingAISettings, canEditSettings, authStatus, publicEventSlug, workspaceRefreshGate]);
+
   useEffect(() => {
     setRegistrationVisibleCount(REGISTRATION_PAGE_SIZE);
   }, [selectedEventId, deferredRegistrationListQuery, registrationStatusFilter]);
@@ -6228,6 +6238,18 @@ export default function App() {
     }
   };
 
+  const refreshModelAssignments = async (eventId = selectedEventId) => {
+    if (!eventId) return;
+    const response = await apiFetch(`/api/settings?event_id=${encodeURIComponent(eventId)}`);
+    if (!response.ok) throw new Error("Could not refresh model assignments");
+    const data = await response.json();
+    if (!isCurrentWorkspace(eventId)) return;
+    const { llm_model, global_llm_model, admin_agent_model } = buildSettingsFromResponse(settingsRef.current, data);
+    const models = { llm_model, global_llm_model, admin_agent_model };
+    setSettings(current => ({ ...current, ...models }));
+    setSavedSettings(current => ({ ...current, ...models }));
+  };
+
   const fetchEmailStatus = async (eventId = selectedEventId) => {
     if (!canEditSettings || !eventId) {
       setEmailStatus(null);
@@ -6353,7 +6375,7 @@ export default function App() {
   };
 
   const fetchLlmUsageSummary = async (eventId = selectedEventId) => {
-    if (!canEditSettings) {
+    if (!canManageAI) {
       setLlmUsageSummary(null);
       setLlmUsageError("");
       return null;
@@ -7864,15 +7886,12 @@ export default function App() {
 
   const saveAiSettings = async () => saveSettingsSubset([
     "global_system_prompt",
-    "global_llm_model",
-    "llm_model",
   ], "AI settings saved");
 
   const saveAgentSettings = async () => saveSettingsSubset([
     "public_bot_sms_consent_enabled",
     "admin_agent_enabled",
     "admin_agent_system_prompt",
-    "admin_agent_model",
     "admin_agent_report_tone",
     "admin_agent_default_event_id",
     "admin_agent_policy_read_event",
@@ -11234,7 +11253,6 @@ export default function App() {
             hasAnyUnsavedSettings={hasAnyUnsavedSettings}
             activeLlmModel={activeLlmModel}
             eventTokens={formatCompactNumber(selectedEventUsage?.total_tokens || 0)}
-            totalCost={formatUsdCost(overallLlmUsage?.estimated_cost_usd || 0)}
           />
         )}
       >
@@ -11521,13 +11539,13 @@ export default function App() {
               retrievalDebug={retrievalDebug}
               retrievalMessage={retrievalMessage}
               activeDocumentCount={documents.filter((document) => document.is_active).length}
+              canViewEventUsage={canManageAI}
               llmUsageCollapsed={isSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.contextLlmUsage)}
               onToggleLlmUsageCollapsed={() => toggleSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.contextLlmUsage)}
               onFetchLlmUsageSummary={fetchLlmUsageSummary}
               llmUsageLoading={llmUsageLoading}
               activeLlmModel={activeLlmModel}
               selectedEventUsage={selectedEventUsage}
-              overallLlmUsage={overallLlmUsage}
               llmUsageSummary={llmUsageSummary}
               llmUsageError={llmUsageError}
               formatCompactNumber={formatCompactNumber}
@@ -11954,6 +11972,8 @@ export default function App() {
               aiSettingsDirty={aiSettingsDirty}
               llmModelsLoading={llmModelsLoading}
               onSaveAiSettings={saveAiSettings}
+              onModelsChanged={refreshModelAssignments}
+              canManageAI={canManageAI}
               saving={saving}
               llmModels={llmModels}
               selectedEvent={selectedEvent}

@@ -143,6 +143,59 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal((await db.getUserById(owner.id))?.display_name, "Fixture owner");
     const originalSession = await fetch(origin + "/api/auth/me", { headers: ownerHeaders });
     assert.equal((await originalSession.json()).user.role, "owner");
+    const aiPath = origin + "/api/ai-management";
+    const updateAi = (headers: Record<string, string>, body: object) =>
+      fetch(aiPath, { method: "POST", headers, body: JSON.stringify(body) });
+    assert.equal((await fetch(aiPath, { headers: staffCreateHeaders })).status, 403);
+    assert.equal((await fetch(aiPath + "/balance", { headers: staffCreateHeaders })).status, 403);
+    assert.equal((await fetch(aiPath, { headers: previewHeaders })).status, 403);
+    assert.equal((await updateAi(ownerHeaders, { grants: [reviewer.id] })).status, 200);
+    assert.equal((await updateAi(staffCreateHeaders, { grants: [] })).status, 403);
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: event.id, model: "test/assigned" } })).status, 200);
+    const staleSettings = await fetch(origin + "/api/settings", {
+      method: "POST", headers: staffCreateHeaders,
+      body: JSON.stringify({ event_id: event.id, llm_model: "test/stale", context: "Fixture context" }),
+    });
+    assert.equal(staleSettings.status, 200);
+    assert.equal(await db.getSettingValue("llm_model", event.id), "test/assigned");
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: event.id, model: "invalid" } })).status, 400);
+
+    const tenant = new Database(database);
+    try {
+      tenant.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
+        .run("ai-foreign-org", "Foreign AI Fixture", "ai-foreign-org");
+    } finally {
+      tenant.close();
+    }
+    const foreignAiEvent = await db.createEvent({ name: "Foreign AI Fixture", organizer_id: "ai-foreign-org" });
+    await db.recordLlmUsage({ event_id: foreignAiEvent.id, source: "foreign", provider: "openrouter", model: "test/secret" });
+    for (const cost of [null, 0, 0.5]) {
+      await db.recordLlmUsage({
+        event_id: event.id, source: "fixture", provider: "openrouter", model: "test/assigned",
+        estimated_cost_usd: cost, prompt_tokens: 4, total_tokens: 4, metadata: { cost_known: cost !== null },
+      });
+    }
+    const usageClock = new Database(database);
+    try {
+      usageClock.prepare("UPDATE llm_usage_events SET created_at = '2026-11-30 17:30:00' WHERE event_id = ?").run(event.id);
+    } finally {
+      usageClock.close();
+    }
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: foreignAiEvent.id, model: "test/foreign" } })).status, 404);
+    const usage = await (await fetch(aiPath, { headers: staffCreateHeaders })).json();
+    assert.equal(usage.usage.overall.request_count, 3);
+    assert.equal(usage.usage.overall.estimated_cost_usd, 0.5);
+    assert.equal(usage.usage.overall.unknown_cost_count, 1);
+    assert.equal(usage.details.recent.length, 3);
+    assert.equal(usage.details.daily[0].period, "2026-12-01");
+    assert.equal(usage.details.monthly[0].period, "2026-12");
+    assert.ok(usage.details.recent.some((row: { estimated_cost_usd: number | null }) => row.estimated_cost_usd === null));
+    assert.ok(usage.details.recent.some((row: { estimated_cost_usd: number | null }) => row.estimated_cost_usd === 0));
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: event.id, model: "" } })).status, 200);
+    assert.equal((await updateAi(ownerHeaders, { grants: [] })).status, 200);
+    assert.equal((await fetch(aiPath, { headers: staffCreateHeaders })).status, 403);
+    assert.equal((await fetch(origin + "/api/llm/usage-summary?event_id=" + event.id, { headers: staffCreateHeaders })).status, 403);
+
     const profilePayload = { display_name: "  ผู้ดูแลทีม  ", id: "another-user", username: "changed", role: "owner" };
     assert.equal((await patchProfile(profilePayload, { "Content-Type": "application/json" })).status, 401);
     assert.equal((await patchProfile(profilePayload, { ...staffCreateHeaders, "x-csrf-token": "wrong" })).status, 403);
