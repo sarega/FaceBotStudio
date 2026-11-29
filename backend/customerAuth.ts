@@ -74,7 +74,7 @@ export function renderCustomerAccountEmail(input: {
   const safeName = escapeHtml(input.firstName || "there");
   const safeLink = escapeHtml(link);
   const supportEmail = escapeHtml(input.supportEmail || "");
-  const subject = isReset ? "ตั้งรหัสผ่าน Meetrix ใหม่ | Reset your Meetrix password" : "Verify your Meetrix account";
+  const subject = isReset ? "ตั้งรหัสผ่าน Jad108 ใหม่ | Reset your Jad108 password" : "Verify your Jad108 account";
   const heading = isReset ? "Reset your password" : "Verify your account";
   const action = isReset ? "Reset password" : "Verify email";
   const description = isReset

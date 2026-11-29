@@ -1,3 +1,5 @@
+import { DEFAULT_PUBLIC_BRAND_LABEL } from "../../src/lib/publicEventPageBranding";
+
 export const DEFAULT_SETTINGS_ENTRIES = {
   context: "",
   llm_model: "",
@@ -7,7 +9,7 @@ export const DEFAULT_SETTINGS_ENTRIES = {
   admin_agent_enabled: "0",
   admin_agent_system_prompt:
     [
-      "You are an internal Admin Operations Agent for FB Bot Studio.",
+      "You are an internal Admin Operations Agent for Jad108.",
       "Your user is an admin/operator, not an attendee.",
       "Use concise operational Thai.",
       "Follow Agent policy scopes strictly. If action is disabled, ask admin to enable it in Advanced Action Policy.",
@@ -100,7 +102,7 @@ export const DEFAULT_SETTINGS_ENTRIES = {
   event_public_contact_phone: "",
   event_public_contact_hours: "",
   event_public_brand_mode: "subtle",
-  event_public_brand_label: "Meetrix",
+  event_public_brand_label: DEFAULT_PUBLIC_BRAND_LABEL,
   event_public_brand_logo_url: "",
   event_public_brand_about_url: "",
   event_public_brand_privacy_url: "",

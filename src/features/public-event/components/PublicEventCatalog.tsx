@@ -99,7 +99,7 @@ export function PublicEventCatalog({ locale, languageControl }: { locale: "th" |
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
           <a href="/events" className="flex items-center gap-2.5 text-sm font-bold tracking-wide text-slate-900">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white"><Ticket className="h-4 w-4" /></span>
-            Meetrix
+            Jad108
           </a>
           <div className="flex flex-wrap items-center justify-end gap-2">{languageControl}<PublicCustomerMenu compact locale={locale} /></div>
         </div>

@@ -31,7 +31,7 @@ export function AuthScreen({
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600">
             <Shield className="h-5 w-5" aria-hidden="true" />
           </span>
-          <h1 className="text-xl font-bold">{t("เข้าสู่ระบบทีมงาน Meetrix", "Meetrix staff sign-in")}</h1>
+          <h1 className="text-xl font-bold">{t("เข้าสู่ระบบทีมงาน Jad108", "Jad108 staff sign-in")}</h1>
         </div>
         <p className="mb-4 text-sm text-slate-300">
           {t("ใช้รหัสผ่านที่ตั้งตอนเปิดใช้สิทธิ์ทีมงาน หากเลือกเชื่อมบัญชีผู้เข้าร่วม ให้ใช้รหัสผ่านของบัญชีนั้น",

@@ -1,5 +1,6 @@
 export type PublicBrandMode = "hidden" | "subtle" | "full";
 
+export const DEFAULT_PUBLIC_BRAND_LABEL = "Jad108";
 export const DEFAULT_PUBLIC_THEME_COLOR = "#2563eb";
 
 export type PublicSponsorEntry = {
@@ -11,6 +12,11 @@ export type PublicSponsorEntry = {
 
 function normalizeText(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+export function resolvePublicBrandLabel(value: unknown) {
+  const label = normalizeText(value);
+  return !label || label.toLowerCase() === "meetrix" ? DEFAULT_PUBLIC_BRAND_LABEL : label;
 }
 
 export function resolvePublicThemeColor(value: unknown) {

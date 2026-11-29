@@ -195,7 +195,7 @@ import { buildEventLocationSummary, formatEventLocationCompact, resolveEventMapU
 import { createPrivateMediaToken, verifyPrivateMediaToken, type PrivateMediaScope } from "./backend/privateMediaAccess";
 import { verifyTicketAccessToken, type TicketImageFormat } from "./backend/ticketAccess";
 import { buildPublicAutoSummary, resolveEnglishPublicSlug, resolvePublicSummary, sanitizeEnglishSlugInput } from "./src/lib/publicEventPage";
-import { parsePublicSponsorEntries, resolvePublicBrandMode, resolvePublicThemeColor } from "./src/lib/publicEventPageBranding";
+import { parsePublicSponsorEntries, resolvePublicBrandLabel, resolvePublicBrandMode, resolvePublicThemeColor } from "./src/lib/publicEventPageBranding";
 import { parsePublicEventSections, parsePublicSpeakerEntries } from "./src/lib/publicEventPageLayout";
 import { normalizePublicExternalTicketUrl, resolvePublicCatalogAvailability } from "./backend/publicCatalog";
 import { calculateOrderPricing, parseFeeType, parseMoney } from "./backend/commerce";
@@ -3745,7 +3745,7 @@ async function sendStaffEmail(user: AuthUserRow, email: string, purpose: "invite
   if (!staged) return "Email request unavailable. Wait one minute and try again.";
   const link = new URL("/staff/email", config.appUrl);
   link.hash = new URLSearchParams({ token, purpose }).toString();
-  const subject = purpose === "invite" ? "เปิดใช้สิทธิ์ทีมงาน Meetrix | Activate Meetrix staff access" : "Verify your Meetrix staff email";
+  const subject = purpose === "invite" ? "เปิดใช้สิทธิ์ทีมงาน Jad108 | Activate Jad108 staff access" : "Verify your Jad108 staff email";
   const instructions = purpose === "invite"
     ? "เปิดลิงก์เพื่อตั้งรหัสผ่านทีมงานใหม่ หรือใช้รหัสเดิมถ้าต้องการเชื่อมบัญชีผู้เข้าร่วม / Open the link to set a new staff password or connect your attendee account using its current password."
     : "Sign in to the matching staff account before opening this link.";
@@ -3753,7 +3753,7 @@ async function sendStaffEmail(user: AuthUserRow, email: string, purpose: "invite
   try {
     await sendProviderEmail({
       to: email, subject, text: `${subject}\nUsername: ${username}\n\n${instructions}\n\n${link.href}\n\nThis link expires in 24 hours.`,
-      html: `<p>${subject}</p><p>Username: ${username}</p><p>${instructions}</p><p><a href="${link.href.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">Continue to FaceBotStudio</a></p><p>This link expires in 24 hours.</p>`,
+      html: `<p>${subject}</p><p>Username: ${username}</p><p>${instructions}</p><p><a href="${link.href.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">Continue to Jad108</a></p><p>This link expires in 24 hours.</p>`,
     }, config);
   } catch {
     return "Email delivery failed. Try again in one minute.";
@@ -5217,7 +5217,7 @@ async function buildPublicEventPagePayload(
     },
     brand: {
       mode: resolvePublicBrandMode(settings.event_public_brand_mode),
-      label: String(settings.event_public_brand_label || "").trim() || "Meetrix",
+      label: resolvePublicBrandLabel(settings.event_public_brand_label),
       logo_url: String(settings.event_public_brand_logo_url || "").trim(),
       about_url: String(settings.event_public_brand_about_url || "").trim(),
       privacy_url: String(settings.event_public_brand_privacy_url || "").trim(),
@@ -8176,7 +8176,8 @@ async function requestAdminAgentPlan(
     : (typeof settings.global_llm_model === "string" && settings.global_llm_model.trim())
     ? settings.global_llm_model.trim()
     : DEFAULT_OPENROUTER_MODEL;
-  const customPlannerPrompt = normalizeOptionalText(settings.admin_agent_system_prompt);
+  const customPlannerPrompt = normalizeOptionalText(settings.admin_agent_system_prompt)
+    .replace(/^You are an internal Admin Operations Agent for (?:Meetrix|FB Bot Studio)\./u, "You are an internal Admin Operations Agent for Jad108.");
   const allowedActionSet = new Set(
     allowedActions.filter((actionName): actionName is AdminAgentActionName => ADMIN_AGENT_ACTION_SET.has(actionName)),
   );
@@ -10266,7 +10267,7 @@ async function runAdminAgentCommand(options: {
     const imageExtraction = hasImageAttachment &&
       /^(?:ถอดข้อความจาก(?:ภาพ|โปสเตอร์)|สรุป(?:ภาพ|โปสเตอร์)ที่แนบ|extract (?:text|details) from (?:the )?(?:attached )?(?:image|poster))/iu.test(message);
     const clarificationReply = imageExtraction && plan.assistantText
-      ? "ถอดจากภาพที่แนบ · ยังไม่ได้ตรวจเทียบกับข้อมูลใน Meetrix\n" + plan.assistantText
+      ? "ถอดจากภาพที่แนบ · ยังไม่ได้ตรวจเทียบกับข้อมูลใน Jad108\n" + plan.assistantText
       : adminAgentUnavailableReply(message);
     appendAdminAgentSharedHistory(historyScopeKey, "user", messageParts.length > 0 ? messageParts : message);
     appendAdminAgentSharedHistory(historyScopeKey, "model", clarificationReply);
@@ -10619,7 +10620,7 @@ async function findPublicOutreachLink(query: string, matcher: (url: URL) => bool
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 7000);
   try {
-    const response = await fetchWithTimeout(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, { signal: controller.signal, headers: { "User-Agent": "Meetrix Outreach URL resolver" } }, PROVIDER_REQUEST_TIMEOUT_MS);
+    const response = await fetchWithTimeout(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, { signal: controller.signal, headers: { "User-Agent": "Jad108 Outreach URL resolver" } }, PROVIDER_REQUEST_TIMEOUT_MS);
     const html = response.ok ? await response.text() : "";
     for (const match of html.matchAll(/class="result__a"[^>]*href="([^"]+)"/g)) {
       const candidate = decodeSearchUrl(match[1]);
@@ -14973,7 +14974,7 @@ async function runAutonomousAdminAgentCheck() {
       }
       if (issues.length) {
         const alert = [
-          "🚨 FaceBotStudio · แจ้งเตือนปัญหาที่ต้องตรวจสอบ",
+          "🚨 Jad108 · แจ้งเตือนปัญหาที่ต้องตรวจสอบ",
           "ข้อมูลล่าสุด " + now.toLocaleString("th-TH", { timeZone: "Asia/Bangkok" }),
           ...issues.slice(0, 20),
           issues.length > 20 ? "ยังมีปัญหาเพิ่มเติม โปรดตรวจระบบ" : "",
@@ -20029,7 +20030,7 @@ async function startServer() {
           "Retry reading this same seating-chart image.",
           "Return one compact JSON object only, with no markdown or explanation.",
           "Use exactly {\"seats\":[...],\"warnings\":[]}. Include every visible seat, with keys zone, section_label, row_label, seat_label, source_status, face_value, x, and y.",
-          "source_status must be available, sold, generated, blocked, or unknown. Red Blocked seats are the only Meetrix allocation; do not invent seats or numbers.",
+          "source_status must be available, sold, generated, blocked, or unknown. Red Blocked seats are the only Jad108 allocation; do not invent seats or numbers.",
         ].join("\n");
         const retry = await requestVision(retryPrompt, 12000, false);
         const retryPayload = await retry.json().catch(() => ({}));
@@ -20043,7 +20044,7 @@ async function startServer() {
       const seats = parsed.seats.map((seat: any) => {
         const sourceStatus = ["available", "sold", "generated", "blocked", "unknown"].includes(String(seat?.source_status || "")) ? String(seat.source_status) : "unknown";
         // Vision output is advisory. Only an explicit red/Blocked source state
-        // can open a seat for Meetrix; never trust a free-form allocation flag
+        // can open a seat for Jad108; never trust a free-form allocation flag
         // from the model by itself.
         const allocationStatus = sourceStatus === "blocked" ? "allocated" : "not_allocated";
         return { zone: String(seat?.zone || "").trim().slice(0, 80), section_label: String(seat?.section_label || "").trim().slice(0, 80), row_label: String(seat?.row_label || "").trim().slice(0, 40), seat_label: String(seat?.seat_label || "").trim().slice(0, 40), external_seat_ref: String(seat?.external_seat_ref || "").trim().slice(0, 120), face_value: Number.isFinite(Number(seat?.face_value)) ? Number(seat.face_value) : null, x: Number.isFinite(Number(seat?.x)) ? Number(seat.x) : null, y: Number.isFinite(Number(seat?.y)) ? Number(seat.y) : null, source_status: sourceStatus, allocation_status: allocationStatus, confidence: Math.min(1, Math.max(0, Number(seat?.confidence) || 0)) };
@@ -21697,7 +21698,7 @@ async function startServer() {
         });
         return res.set("Cache-Control","private, no-store")
           .set("Content-Type","text/csv; charset=utf-8")
-          .attachment("meetrix-all-events-attendee-roster.csv").send(csv);
+          .attachment("jad108-all-events-attendee-roster.csv").send(csv);
       }catch(error){
         console.error("All-events attendee export unavailable",error);
         return res.status(500).json({error:"attendee_export_unavailable"});
@@ -21739,7 +21740,7 @@ async function startServer() {
         const csv=new Parser({fields}).parse(rows);
         return res.set("Cache-Control","private, no-store")
           .set("Content-Type","text/csv; charset=utf-8")
-          .attachment("meetrix-paid-bookings.csv").send("\ufeff"+csv);
+          .attachment("jad108-paid-bookings.csv").send("\ufeff"+csv);
       }catch(error){
         console.error("Customer bookings export failed",error);
         return res.status(500).json({error:"bookings_export_failed"});

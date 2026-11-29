@@ -20,7 +20,7 @@ export function bangkokSchedule(now: Date, configuredTime = "08:00") {
 
 export function reportText(dateKey: string, events: EventSnapshot[], diagnostics: Diagnostics | null) {
   const lines = [
-    "📋 FaceBotStudio · รายงานประจำวันที่ " + dateKey,
+    "📋 Jad108 · รายงานประจำวันที่ " + dateKey,
     "เวลาอ้างอิง: Asia/Bangkok · รายงานจากฐานข้อมูล",
     "อีเวนต์ที่ติดตาม: " + events.length,
   ];

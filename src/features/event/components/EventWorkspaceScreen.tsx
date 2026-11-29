@@ -432,7 +432,7 @@ function SpeakerEditorRow({ entry, index, uploading, onChange, onUploadFile, onR
             value={entry.company}
             onChange={(event) => onChange("company", event.target.value)}
             className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-            placeholder="Meetrix"
+            placeholder="Jad108"
           />
         </div>
 
@@ -1234,7 +1234,7 @@ export function EventWorkspaceScreen({
                         items={[
                           publicPageEnabled ? "Attendee page available" : "Attendee page hidden",
                           settings.event_public_ticketing_mode === "customer"
-                            ? "Meetrix seat checkout"
+                            ? "Jad108 seat checkout"
                             : settings.event_public_ticketing_mode === "external"
                             ? "External ticketing"
                             : publicRegistrationEnabled ? "Registration enabled" : "Registration disabled",
@@ -1406,7 +1406,7 @@ export function EventWorkspaceScreen({
                               <input type="number" min="0" max="100" step="0.01" value={settings.tax_rate_percent || "0"} onChange={(event) => setSettings({ ...settings, tax_rate_percent: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
                             </label>
                           </div>
-                          <p className="ticketing-settings-hint mt-2 text-xs">Select “Sell seats on Meetrix” below to make this the public event CTA. Checkout stays gated by deployment flags and requires a verified customer account. PromptPay QR is used for the pilot.</p>
+                          <p className="ticketing-settings-hint mt-2 text-xs">Select “Sell seats on Jad108” below to make this the public event CTA. Checkout stays gated by deployment flags and requires a verified customer account. PromptPay QR is used for the pilot.</p>
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100/70 pt-3">
                             <p className="ticketing-settings-hint text-xs">Rounds, prices, and seats are sourced from Direct Ticketing.</p>
                             <ActionButton type="button" onClick={() => handleNavigateToTab("direct_tickets")} tone="neutral" className="px-3 text-xs">
@@ -1445,8 +1445,8 @@ export function EventWorkspaceScreen({
                                 }}
                                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                               >
-                                <option value="inline">Register on Meetrix</option>
-                                <option value="customer">Sell seats on Meetrix</option>
+                                <option value="inline">Register on Jad108</option>
+                                <option value="customer">Sell seats on Jad108</option>
                                 <option value="external">Send to ticket URL</option>
                               </select>
                             </label>
@@ -1461,8 +1461,8 @@ export function EventWorkspaceScreen({
                               />
                             </label>}
                           </div>
-                          {settings.event_public_ticketing_mode === "customer" && <p className="mt-2 text-xs text-slate-500">The public CTA opens Meetrix checkout. Performance rounds, prices, and available seats are read from Direct Ticketing.</p>}
-                          {settings.event_public_ticketing_mode === "external" && <p className="mt-2 text-xs text-slate-500">The public CTA opens this URL in a new tab. Meetrix registration and ticket recovery are hidden.</p>}
+                          {settings.event_public_ticketing_mode === "customer" && <p className="mt-2 text-xs text-slate-500">The public CTA opens Jad108 checkout. Performance rounds, prices, and available seats are read from Direct Ticketing.</p>}
+                          {settings.event_public_ticketing_mode === "external" && <p className="mt-2 text-xs text-slate-500">The public CTA opens this URL in a new tab. Jad108 registration and ticket recovery are hidden.</p>}
                         </div>
                         <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
                           <Bot className="h-4 w-4" />
@@ -2018,7 +2018,7 @@ export function EventWorkspaceScreen({
                               value={settings.event_public_brand_logo_url}
                               onChange={(event) => setSettings({ ...settings, event_public_brand_logo_url: event.target.value })}
                               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                              placeholder="/uploads/brands/meetrix-wordmark.png"
+                              placeholder="/uploads/brands/jad108-wordmark.png"
                             />
                           </div>
 
@@ -2029,7 +2029,7 @@ export function EventWorkspaceScreen({
                               onChange={(event) => setSettings({ ...settings, event_public_brand_about_url: event.target.value })}
                               disabled={publicBrandMode !== "full"}
                               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                              placeholder="https://meetrix.io/about"
+                              placeholder="https://example.com/about"
                             />
                           </div>
 
@@ -2040,7 +2040,7 @@ export function EventWorkspaceScreen({
                               onChange={(event) => setSettings({ ...settings, event_public_brand_privacy_url: event.target.value })}
                               disabled={publicBrandMode !== "full"}
                               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                              placeholder="https://meetrix.io/privacy"
+                              placeholder="https://example.com/privacy"
                             />
                           </div>
 
@@ -2051,7 +2051,7 @@ export function EventWorkspaceScreen({
                               onChange={(event) => setSettings({ ...settings, event_public_brand_contact_url: event.target.value })}
                               disabled={publicBrandMode !== "full"}
                               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                              placeholder="https://meetrix.io/contact"
+                              placeholder="https://example.com/contact"
                             />
                           </div>
                         </div>

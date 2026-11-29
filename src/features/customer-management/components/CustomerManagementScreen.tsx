@@ -282,12 +282,12 @@ export function CustomerManagementScreen({ language, apiFetch,focusCustomerId,on
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={exporting}
-            onClick={()=>void exportCsv("/api/admin/customers/attendee-roster.csv","meetrix-all-events-attendee-roster.csv")}
+            onClick={()=>void exportCsv("/api/admin/customers/attendee-roster.csv","jad108-all-events-attendee-roster.csv")}
             className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50">
             {exporting?t("กำลังส่งออก…", "Exporting…"):t("ส่งออกรายชื่อผู้เข้าร่วม", "Export attendees")}
           </button>
           <button type="button" disabled={exporting}
-            onClick={()=>void exportCsv("/api/admin/customers/paid-bookings.csv","meetrix-paid-bookings.csv")}
+            onClick={()=>void exportCsv("/api/admin/customers/paid-bookings.csv","jad108-paid-bookings.csv")}
             className="rounded-xl border border-blue-300 bg-white px-3 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-50">
             {t("ส่งออกรายการจอง", "Export bookings")}
           </button>

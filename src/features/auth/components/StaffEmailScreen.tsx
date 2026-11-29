@@ -58,7 +58,7 @@ export function StaffEmailScreen({ apiFetch, language }: { apiFetch: ApiFetch; l
     <main className="min-h-screen bg-slate-100 px-4 py-16 text-slate-900">
       <section className="mx-auto max-w-md space-y-5 rounded-2xl bg-white p-6 shadow-sm">
         <h1 className="text-2xl font-semibold">{done ? t("เปิดใช้งานเรียบร้อย", "Activation complete") : invite
-          ? t("เปิดใช้สิทธิ์ทีมงาน Meetrix", "Activate Meetrix staff access")
+          ? t("เปิดใช้สิทธิ์ทีมงาน Jad108", "Activate Jad108 staff access")
           : t("ยืนยันอีเมลทีมงาน", "Verify your staff email")}</h1>
         {done ? (
           <p>{invite ? t("เข้าสู่ระบบด้วยอีเมลที่ได้รับคำเชิญ แล้วใช้รหัสผ่านเดียวกับที่ใช้เปิดสิทธิ์",

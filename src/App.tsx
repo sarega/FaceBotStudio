@@ -136,7 +136,7 @@ import { EMAIL_TEMPLATE_DEFAULTS, EMAIL_TEMPLATE_KIND_OPTIONS, getEmailTemplateS
 import { buildEventLocationSummary, buildGoogleMapsEmbedUrl, formatEventLocationCompact, resolveEventMapUrl } from "./lib/eventLocation";
 import { splitContextForEditor } from "./lib/contextEditor";
 import { PUBLIC_SUMMARY_MAX_CHARS, countPublicSummaryChars, resolveEnglishPublicSlug, resolvePublicSummary, sanitizeEnglishSlugInput, truncatePublicSummary } from "./lib/publicEventPage";
-import { parsePublicSponsorEntries, resolvePublicBrandMode, resolvePublicThemeColor, serializePublicSponsorEntries } from "./lib/publicEventPageBranding";
+import { DEFAULT_PUBLIC_BRAND_LABEL, parsePublicSponsorEntries, resolvePublicBrandLabel, resolvePublicBrandMode, resolvePublicThemeColor, serializePublicSponsorEntries } from "./lib/publicEventPageBranding";
 import { parsePublicEventSections, parsePublicSpeakerEntries, serializePublicEventSections, serializePublicSpeakerEntries } from "./lib/publicEventPageLayout";
 import { normalizeExternalHref } from "./lib/externalHref";
 import { translate, type AppLanguage } from "./lib/i18n";
@@ -2090,7 +2090,7 @@ function getChannelTokenStatusMeta(channel: ChannelAccountRecord): { label: stri
 }
 
 const RECOMMENDED_ADMIN_AGENT_PROMPT = [
-  "You are an internal Admin Operations Agent for Meetrix.",
+  "You are an internal Admin Operations Agent for Jad108.",
   "Your user is an admin/operator, not an attendee.",
   "Use concise operational Thai.",
   "Follow Agent policy scopes strictly. If required action is disabled, tell admin to enable it in Advanced Action Policy.",
@@ -2198,7 +2198,7 @@ const INITIAL_SETTINGS: Settings = {
   event_public_contact_phone: "",
   event_public_contact_hours: "",
   event_public_brand_mode: "subtle",
-  event_public_brand_label: "Meetrix",
+  event_public_brand_label: DEFAULT_PUBLIC_BRAND_LABEL,
   event_public_brand_logo_url: "",
   event_public_brand_about_url: "",
   event_public_brand_privacy_url: "",
@@ -2305,7 +2305,7 @@ function getBlankEventScopedSettings() {
     event_public_contact_phone: "",
     event_public_contact_hours: "",
     event_public_brand_mode: "subtle",
-    event_public_brand_label: "Meetrix",
+    event_public_brand_label: DEFAULT_PUBLIC_BRAND_LABEL,
     event_public_brand_logo_url: "",
     event_public_brand_about_url: "",
     event_public_brand_privacy_url: "",
@@ -2872,10 +2872,7 @@ function buildSettingsFromResponse(previous: Settings, data: Partial<Settings> |
       typeof data.event_public_brand_mode === "string"
         ? resolvePublicBrandMode(data.event_public_brand_mode)
         : INITIAL_SETTINGS.event_public_brand_mode,
-    event_public_brand_label:
-      typeof data.event_public_brand_label === "string" && data.event_public_brand_label.trim()
-        ? data.event_public_brand_label
-        : INITIAL_SETTINGS.event_public_brand_label,
+    event_public_brand_label: resolvePublicBrandLabel(data.event_public_brand_label),
     event_public_brand_logo_url:
       typeof data.event_public_brand_logo_url === "string"
         ? data.event_public_brand_logo_url

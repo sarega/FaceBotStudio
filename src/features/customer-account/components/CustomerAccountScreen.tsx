@@ -478,7 +478,7 @@ export function CustomerAccountScreen({ locale = "th", languageControl, themeCon
       : mode === "reset" ? t("ตั้งรหัสผ่านใหม่", "Choose a new password")
         : mode === "verify" ? t("ยืนยันอีเมล", "Verify your email")
           : mode === "profile" ? t("บัญชีของคุณ", "Your account") : t("เข้าสู่ระบบ", "Welcome back");
-  const subtitle = staffReset ? t("ใช้สำหรับบัญชีทีมงาน Meetrix", "Meetrix staff account recovery.")
+  const subtitle = staffReset ? t("ใช้สำหรับบัญชีทีมงาน Jad108", "Jad108 staff account recovery.")
     : mode === "profile" ? t("จัดการข้อมูลบัญชีของคุณ", "Manage your customer details securely.")
     : t("บัญชีสำหรับลงทะเบียนและซื้อตั๋ว", "Ticketing access for attendees and buyers.");
 
@@ -600,7 +600,7 @@ export function CustomerAccountScreen({ locale = "th", languageControl, themeCon
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-bold tracking-wide text-slate-900">{t("บัญชี Meetrix", "Meetrix Account")}</p>
+              <p className="text-sm font-bold tracking-wide text-slate-900">{t("บัญชี Jad108", "Jad108 Account")}</p>
               <p className="text-xs text-slate-500">{t("สำหรับผู้เข้าร่วม", "Customer access")}</p>
             </div>
           </div>

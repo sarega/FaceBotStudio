@@ -1,5 +1,5 @@
 export const RELEASE_NOTES = [
-  {version:"0.11.42",date:"2026-11-29",title:"Event calendar, translations and Admin Agent",features:["Update selected translations while preserving manual edits","Set weekly sessions with cancellations and rescheduling","Keep Admin Agent in a floating window","Verify event dates and attendee answers against Meetrix"]},
+  {version:"0.11.42",date:"2026-11-29",title:"Event calendar, translations and Admin Agent",features:["Update selected translations while preserving manual edits","Set weekly sessions with cancellations and rescheduling","Keep Admin Agent in a floating window","Verify event dates and attendee answers against Jad108"]},
   {version:"0.11.41",date:"2026-11-28",title:"One-click slip reconciliation",features:["Scan all stored slips automatically","Progress, stop and resume","Only show date and amount exceptions","Confirm selected corrections in bulk"]},
   {version:"0.11.40",date:"2026-11-28",title:"Slip date reconciliation",features:["Verify transfer date before approval","Scan stored slips in batches","Audited historical date corrections","Transfer-date PDF and CSV reports"]},
   {version:"0.11.39",date:"2026-11-27",title:"Registration settings readability",features:["Dark-theme pricing and form contrast","Grouped accommodation, travel and meal questions","Responsive question layout"]},

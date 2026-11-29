@@ -132,7 +132,7 @@ function ExternalPaymentInstructions({ locale, eventId, bookingId }: { locale: C
   const qrUrl = "data:image/png;base64," + details.qr_png_base64;
   const qrFile = details.qr_png_base64 && typeof navigator.share === "function" && typeof navigator.canShare === "function"
     ? new File([Uint8Array.from(atob(details.qr_png_base64), (character) => character.charCodeAt(0))],
-        "meetrix-payment-qr.png", { type: "image/png" })
+        "jad108-payment-qr.png", { type: "image/png" })
     : undefined;
   const canShareQr = qrFile && navigator.canShare({ files: [qrFile] });
 
@@ -154,7 +154,7 @@ function ExternalPaymentInstructions({ locale, eventId, bookingId }: { locale: C
             }
           }
         }}>{t("แชร์รูป QR", "Share QR image")}</button>}
-      <a href={qrUrl} download="meetrix-payment-qr.png"
+      <a href={qrUrl} download="jad108-payment-qr.png"
         className="inline-flex min-h-11 items-center rounded-lg border border-blue-400/50 px-4 py-2 text-sm font-semibold text-blue-700 underline underline-offset-2">
         {t("ดาวน์โหลด QR", "Download QR")}
       </a>

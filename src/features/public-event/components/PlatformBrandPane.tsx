@@ -34,7 +34,7 @@ type PlatformBrandPaneProps = {
 export function PlatformBrandPane({ brand }: PlatformBrandPaneProps) {
   if (brand.mode === "hidden") return null;
 
-  const label = brand.label.trim() || "Meetrix";
+  const label = brand.label.trim() || "Jad108";
   const aboutHref = normalizeExternalHref(brand.about_url);
   const privacyHref = normalizeExternalHref(brand.privacy_url);
   const contactHref = normalizeExternalHref(brand.contact_url);

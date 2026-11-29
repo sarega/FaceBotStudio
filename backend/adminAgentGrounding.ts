@@ -37,6 +37,6 @@ export function adminAgentUnavailableReply(message: string) {
       : "สวัสดีครับ พี่ต้องการให้ผมตรวจอีเวนต์หรือรายการลงทะเบียนไหนครับ";
   }
   return english
-    ? "I couldn't verify an answer from Meetrix. Share the event name or ID, and which detail you'd like me to check."
-    : "ผมยังตรวจคำตอบจากข้อมูลใน Meetrix ไม่ได้ครับ ลองระบุชื่อหรือรหัสอีเวนต์และข้อมูลที่ต้องการตรวจ";
+    ? "I couldn't verify an answer from Jad108. Share the event name or ID, and which detail you'd like me to check."
+    : "ผมยังตรวจคำตอบจากข้อมูลใน Jad108 ไม่ได้ครับ ลองระบุชื่อหรือรหัสอีเวนต์และข้อมูลที่ต้องการตรวจ";
 }

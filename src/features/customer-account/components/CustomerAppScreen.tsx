@@ -481,7 +481,7 @@ export function CustomerAppScreen({ locale, languageControl, themeControl, previ
     event.preventDefault();
     event.stopPropagation();
     navigate(resolveSection(link.pathname));
-  } : undefined}><header className="sticky top-0 z-30 border-b border-slate-200 bg-white shadow-sm"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-8"><a href="/app" className="flex min-w-0 items-center gap-2"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-600 text-white"><Ticket className="h-5 w-5" /></span><span><span className="block text-sm font-bold tracking-wide text-slate-900">Meetrix</span><span className="hidden text-xs text-slate-500 sm:block">{t("บัญชีผู้เข้าร่วม", "Customer app")}</span></span></a>
+  } : undefined}><header className="sticky top-0 z-30 border-b border-slate-200 bg-white shadow-sm"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-8"><a href="/app" className="flex min-w-0 items-center gap-2"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-600 text-white"><Ticket className="h-5 w-5" /></span><span><span className="block text-sm font-bold tracking-wide text-slate-900">Jad108</span><span className="hidden text-xs text-slate-500 sm:block">{t("บัญชีผู้เข้าร่วม", "Customer app")}</span></span></a>
     {showStaffSwitch && (
       <div className="order-last w-full lg:order-none lg:w-auto">
         <WorkspaceSwitchLink language={locale} destination="staff" />

@@ -218,7 +218,7 @@ function TicketSalesCard({ event, locale }: { locale: "th" | "en"; event: Public
             <h2 className="text-lg font-semibold text-slate-900">{locale === "th" ? "บัตรและที่นั่ง" : "Tickets & seats"}</h2>
           </div>
           <p className="mt-1 text-sm leading-snug text-slate-500">
-            Choose a performance, compare prices, then select seats from the live Meetrix inventory.
+            Choose a performance, compare prices, then select seats from the live Jad108 inventory.
           </p>
         </div>
         <StatusBadge tone={event.customer_checkout_enabled ? "emerald" : "amber"}>

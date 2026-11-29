@@ -20,7 +20,7 @@ test("event focus comes from a verified search and does not override a different
 });
 
 test("unavailable reply is authored by the server and does not repeat unsupported facts", () => {
-  assert.match(adminAgentUnavailableReply("สรุปยอดวันที่ 2099-01-02"), /ยังตรวจคำตอบจากข้อมูลใน Meetrix ไม่ได้/);
+  assert.match(adminAgentUnavailableReply("สรุปยอดวันที่ 2099-01-02"), /ยังตรวจคำตอบจากข้อมูลใน Jad108 ไม่ได้/);
   assert.doesNotMatch(adminAgentUnavailableReply("สรุปยอดวันที่ 2099-01-02"), /2099/);
   assert.match(adminAgentUnavailableReply("Hello"), /Hello/);
 });
