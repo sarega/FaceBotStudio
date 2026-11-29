@@ -1,3 +1,4 @@
+import { startWorkspacePolling, workspacePollTasks, createRefreshGate } from "./lib/workspacePolling";
 import { FloatingAdminAgent, type AdminAgentWindowMode } from "./features/agent/components/FloatingAdminAgent";
 import { parseEventSchedule } from "./lib/eventSchedule";
 import { eventContentFingerprint, eventTextFingerprint, extractEventContent, normalizeLocale, parseEventLocalizations, type EventTranslation, type EventTranslationDrafts, displayEventLanguage } from "./lib/eventLocalization";
@@ -18,7 +19,7 @@ import { PaidRegistrationSettings } from "./features/registrations/components/Pa
 import { PaidCouponManager } from "./features/registrations/components/PaidCouponManager";
 import { PaidRoomingPanel } from "./features/registrations/components/PaidRoomingPanel";
 import { PaidReviewQueue } from "./features/registrations/components/PaidReviewQueue";
-import { lazy, Suspense, useDeferredValue, useState, useEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useDeferredValue, useMemo, useState, useEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import type { BrowserQRCodeReader, IScannerControls } from "@zxing/browser";
 import QRCode from "qrcode";
@@ -3532,8 +3533,10 @@ export default function App() {
   const registrationSortDirectionRef = useRef<RegistrationSortDirection>("desc");
   const registrationStatusFilterRef = useRef<RegistrationStatusFilter>("all");
   const registrationFetchSequenceRef = useRef(0);
+  const registrationFetchPendingRef = useRef(0);
   const registrationQueryInitializedRef = useRef(false);
   const selectedPublicInboxSenderIdRef = useRef("");
+  const workspaceReadVersionsRef = useRef({ sessions: 0, batches: 0, inbox: 0, thread: 0 });
   const publicChatLastMessageIdRef = useRef(0);
   const settingsRef = useRef(INITIAL_SETTINGS);
   const scannerControlsRef = useRef<IScannerControls | null>(null);
@@ -3584,6 +3587,14 @@ export default function App() {
   const role = authUser?.role;
   const logisticsOnly = role === "logistics";
   const canEditSettings = role === "owner" || role === "admin";
+  const workspaceRefreshGate = useMemo(createRefreshGate, [
+    authStatus, authUser?.id, role, rolePreview.role, rolePreview.eventId, selectedEventId,
+  ]);
+  const workspaceGateRef = useRef(workspaceRefreshGate);
+  workspaceGateRef.current = workspaceRefreshGate;
+  const isCurrentWorkspace = (eventId: string) =>
+    workspaceGateRef.current === workspaceRefreshGate && selectedEventIdRef.current === eventId;
+
   const canRunTest = role === "owner" || role === "admin" || role === "operator";
   const canRunAgent = role === "owner" || role === "admin" || role === "operator";
   const canViewLogs = role === "owner" || role === "admin" || role === "operator" || role === "viewer";
@@ -4722,6 +4733,7 @@ export default function App() {
       setCheckinSessions([]);
       return [];
     }
+    const requestVersion = ++workspaceReadVersionsRef.current.sessions;
     setCheckinSessionsLoading(true);
     try {
       const res = await apiFetch(`/api/checkin-sessions?event_id=${encodeURIComponent(eventId)}`);
@@ -4730,14 +4742,15 @@ export default function App() {
         throw new Error(data?.error || "Failed to fetch check-in sessions");
       }
       const rows = Array.isArray(data) ? (data as CheckinSessionRecord[]) : [];
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.sessions) return [];
       setCheckinSessions(rows);
       return rows;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to fetch check-in sessions";
-      setCheckinSessionMessage(message);
+      if (isCurrentWorkspace(eventId)) setCheckinSessionMessage(message);
       return [];
     } finally {
-      setCheckinSessionsLoading(false);
+      if (isCurrentWorkspace(eventId)) setCheckinSessionsLoading(false);
     }
   };
 
@@ -4803,6 +4816,7 @@ export default function App() {
 
   const fetchChannels = async (eventId = selectedEventId) => {
     if (!canEditSettings) {
+      if (!isCurrentWorkspace(eventId)) return;
       setChannels([]);
       return [] as ChannelAccountRecord[];
     }
@@ -4817,7 +4831,7 @@ export default function App() {
         throw new Error(data?.error || "Failed to fetch channels");
       }
       const rows = Array.isArray(data) ? data as ChannelAccountRecord[] : [];
-      setChannels(rows);
+      if (isCurrentWorkspace(scopedEventId)) setChannels(rows);
       return rows;
     } catch (err) {
       console.error("Failed to fetch channels", err);
@@ -4998,7 +5012,6 @@ export default function App() {
   useEffect(() => {
     if (!canViewNotifications) return;
     const request = new AbortController();
-    let timer: number;
     const loadNotifications = async () => {
       setNotificationLoading(true);
       try {
@@ -5063,12 +5076,11 @@ export default function App() {
       } finally {
         if (!request.signal.aborted) {
           setNotificationLoading(false);
-          timer=window.setTimeout(loadNotifications,30_000);
         }
       }
     };
-    void loadNotifications();
-    return () => { request.abort(); window.clearTimeout(timer); };
+    const stop = startWorkspacePolling(loadNotifications, 30_000);
+    return () => { request.abort(); stop(); };
   }, [canViewNotifications, selectedEventId, authUser?.id, notificationRefresh]);
   async function loadOlderNotifications(){
     if(!canViewNotifications || notificationHistoryLoading || !notificationHistory.hasMore
@@ -5355,14 +5367,8 @@ export default function App() {
       }
     };
 
-    void pollAuditNotifications();
-    const timer = window.setInterval(() => {
-      void pollAuditNotifications();
-    }, 12000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
+    const stop = startWorkspacePolling(pollAuditNotifications, 12000, { background: true });
+    return () => { cancelled = true; stop(); };
   }, [
     authStatus,
     checkinAccessMode,
@@ -5507,11 +5513,6 @@ export default function App() {
   }, [publicEventSlug, publicEventPage]);
 
   useEffect(() => {
-    if (!publicEventSlug || !publicEventPage?.support.bot_enabled || !publicChatSenderId) return;
-    void syncPublicChatHistory({ silent: true });
-  }, [publicEventSlug, publicEventPage, publicChatSenderId]);
-
-  useEffect(() => {
     if (!publicChatOpen) return;
     const container = publicChatBodyRef.current;
     if (!container) return;
@@ -5520,14 +5521,15 @@ export default function App() {
 
   useEffect(() => {
     if (!publicEventSlug || !publicEventPage?.support.bot_enabled || !publicChatSenderId) return;
-    const interval = window.setInterval(() => {
-      void syncPublicChatHistory({
-        afterId: publicChatLastMessageIdRef.current,
-        silent: true,
-      });
-    }, 8000);
-    return () => window.clearInterval(interval);
-  }, [publicEventSlug, publicEventPage, publicChatSenderId]);
+    if (!publicChatOpen) return;
+    const controller = new AbortController();
+    const stop = startWorkspacePolling(() => syncPublicChatHistory({
+      afterId: publicChatLastMessageIdRef.current,
+      silent: true,
+      signal: controller.signal,
+    }), 8000);
+    return () => { controller.abort(); stop(); };
+  }, [publicEventSlug, publicEventPage?.support.bot_enabled, publicChatSenderId, publicChatOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -5628,39 +5630,50 @@ export default function App() {
   useEffect(() => {
     if (publicEventSlug || authStatus !== "authenticated" || !selectedEventId || logisticsOnly) return;
 
+    const gate = workspaceRefreshGate;
+    let cancelled = false;
     void (async () => {
       setLoading(true);
       try {
         await Promise.all([
           fetchChannels(selectedEventId),
           fetchSettings(selectedEventId),
-          canViewLogs ? fetchMessages(selectedEventId) : Promise.resolve(),
-          canViewRegistrations ? fetchRegistrations(selectedEventId) : Promise.resolve(),
-          canViewRegistrations ? fetchRegistrationChatBatches(selectedEventId) : Promise.resolve(),
-          canManageKnowledge ? fetchDocuments(selectedEventId) : Promise.resolve(),
+          canViewLogs ? gate.run("messages", () => fetchMessages(selectedEventId)) : Promise.resolve(),
+          canViewRegistrations ? gate.run("registrations", () => fetchRegistrations(selectedEventId)) : Promise.resolve(),
+          canManageKnowledge ? gate.run("documents", () => fetchDocuments(selectedEventId)) : Promise.resolve(),
           canRunTest ? fetchLlmModels() : Promise.resolve(),
-          canEditSettings ? fetchLlmUsageSummary(selectedEventId) : Promise.resolve(null),
           canEditSettings ? fetchEmailStatus(selectedEventId) : Promise.resolve(null),
-          canManageCheckinAccess ? fetchCheckinSessions(selectedEventId) : Promise.resolve([]),
         ]);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => { cancelled = true; };
+  }, [authStatus, selectedEventId, canRunTest, canViewLogs, canViewRegistrations, canManageKnowledge, canManageCheckinAccess, canEditSettings, publicEventSlug, logisticsOnly, workspaceRefreshGate]);
 
-    const interval = setInterval(() => {
-      void Promise.all([
-        canViewLogs ? fetchMessages(selectedEventId) : Promise.resolve(),
-        canViewRegistrations ? fetchRegistrations(selectedEventId, { preserveLoaded: true }) : Promise.resolve(),
-        canViewRegistrations ? fetchRegistrationChatBatches(selectedEventId, { silent: true }) : Promise.resolve(),
-        canManageKnowledge ? fetchDocuments(selectedEventId) : Promise.resolve(),
-        canEditSettings ? fetchLlmUsageSummary(selectedEventId) : Promise.resolve(null),
-        canManageCheckinAccess ? fetchCheckinSessions(selectedEventId) : Promise.resolve([]),
-      ]);
-    }, 10000);
+  useEffect(() => {
+    if (publicEventSlug || authStatus !== "authenticated" || !selectedEventId || logisticsOnly || checkinAccessMode) return;
+    const tasks = workspacePollTasks(activeTab);
+    if (!tasks.length) return;
+    const gate = workspaceRefreshGate;
+    return startWorkspacePolling(async () => {
+      await Promise.all(tasks.map(task => {
+        switch (task) {
+          case "messages": return canViewLogs ? gate.run(task, () => fetchMessages(selectedEventId), 8000) : Promise.resolve();
+          case "registrations": return canViewRegistrations ? gate.run(task, () => fetchRegistrations(selectedEventId, { preserveLoaded: true }), 8000) : Promise.resolve();
+          case "registrationChats": return canViewRegistrations ? gate.run(task, () => fetchRegistrationChatBatches(selectedEventId, { silent: true }), 8000) : Promise.resolve();
+          case "checkinSessions": return canManageCheckinAccess ? gate.run(task, () => fetchCheckinSessions(selectedEventId), 8000) : Promise.resolve();
+        }
+      }));
+    }, 15000, {immediate: true});
+  }, [authStatus, authUser?.id, role, selectedEventId, workspaceRefreshGate, activeTab, canViewLogs, canViewRegistrations, canManageCheckinAccess, publicEventSlug, logisticsOnly, checkinAccessMode]);
 
-    return () => clearInterval(interval);
-  }, [authStatus, selectedEventId, canRunTest, canViewLogs, canViewRegistrations, canManageKnowledge, canManageCheckinAccess, canEditSettings, publicEventSlug, logisticsOnly]);
+  // Static/slow-changing data is refreshed on entry, not in a global timer.
+  useEffect(() => {
+    if (publicEventSlug || authStatus !== "authenticated" || !selectedEventId || logisticsOnly || checkinAccessMode) return;
+    const gate = workspaceRefreshGate;
+    if (activeTab === "design" && canManageKnowledge) void gate.run("documents", () => fetchDocuments(selectedEventId), 60000);
+  }, [activeTab, authStatus, workspaceRefreshGate, selectedEventId, publicEventSlug, logisticsOnly, checkinAccessMode, canManageKnowledge]);
 
   useEffect(() => {
     setRegistrationVisibleCount(REGISTRATION_PAGE_SIZE);
@@ -5672,8 +5685,8 @@ export default function App() {
       return;
     }
     if (publicEventSlug || authStatus !== "authenticated" || !selectedEventId || checkinAccessMode) return;
-    void fetchRegistrations(selectedEventId, { query: deferredRegistrationListQuery });
-  }, [authStatus, checkinAccessMode, deferredRegistrationListQuery, publicEventSlug]);
+    if (canViewRegistrations) void fetchRegistrations(selectedEventId, { query: deferredRegistrationListQuery });
+  }, [authStatus, canViewRegistrations, checkinAccessMode, deferredRegistrationListQuery, publicEventSlug]);
 
   useEffect(() => {
     setLoadedSettingsEventId("");
@@ -5696,7 +5709,15 @@ export default function App() {
     setPublicInboxConversationMessages([]);
     setPublicInboxConversationLoading(false);
     setPublicInboxStatusUpdating(false);
+    registrationRowsRef.current = [];
     setRegistrations([]);
+    setRegistrationLoadingMore(false);
+    setRegistrationHasMore(false);
+    setRegistrationCounts({ total: 0, registered: 0, cancelled: 0, checked_in: 0 });
+    setLlmUsageSummary(null);
+    setLlmUsageError("");
+    setLlmUsageLoading(false);
+    setCheckinSessions([]);
     setRegistrationChatBatches([]);
     setRegistrationChatBatchLoadingKey("");
     setRegistrationChatBatchMessage("");
@@ -5732,20 +5753,18 @@ export default function App() {
   }, [authStatus, canManageKnowledge, selectedEventId, selectedDocumentForChunksId]);
 
   useEffect(() => {
-    if (authStatus !== "authenticated" || publicEventSlug || checkinAccessMode || activeTab !== "inbox" || !selectedEventId) {
+    if (authStatus !== "authenticated" || !canViewLogs || publicEventSlug || checkinAccessMode || activeTab !== "inbox" || !selectedEventId) {
       return;
     }
 
-    void fetchPublicInboxConversations(selectedEventId);
-    const interval = window.setInterval(() => {
-      void fetchPublicInboxConversations(selectedEventId, { silent: true });
-      if (selectedPublicInboxSenderIdRef.current) {
-        void fetchPublicInboxConversation(selectedPublicInboxSenderIdRef.current, selectedEventId, { silent: true });
-      }
-    }, 10000);
-
-    return () => window.clearInterval(interval);
-  }, [authStatus, activeTab, selectedEventId, publicEventSlug, checkinAccessMode]);
+    return startWorkspacePolling(async () => {
+      const sender = selectedPublicInboxSenderIdRef.current;
+      await Promise.all([
+        workspaceRefreshGate.run("inbox", () => fetchPublicInboxConversations(selectedEventId, { silent: true })),
+        sender && workspaceRefreshGate.run(`inbox:${sender}`, () => fetchPublicInboxConversation(sender, selectedEventId, { silent: true })),
+      ]);
+    }, 10_000);
+  }, [authStatus, canViewLogs, activeTab, selectedEventId, workspaceRefreshGate, publicEventSlug, checkinAccessMode]);
 
   useEffect(() => {
     if (selectedPublicInboxSenderId && filteredPublicInboxConversations.some((conversation) => conversation.sender_id === selectedPublicInboxSenderId)) {
@@ -5768,8 +5787,9 @@ export default function App() {
       return;
     }
     if (activeTab !== "inbox" || authStatus !== "authenticated" || !selectedEventId) return;
-    void fetchPublicInboxConversation(selectedPublicInboxSenderId, selectedEventId);
-  }, [activeTab, authStatus, selectedEventId, selectedPublicInboxSenderId]);
+    void workspaceRefreshGate.run(`inbox:${selectedPublicInboxSenderId}`, () =>
+      fetchPublicInboxConversation(selectedPublicInboxSenderId, selectedEventId));
+  }, [activeTab, authStatus, selectedEventId, selectedPublicInboxSenderId, workspaceRefreshGate]);
 
   const stopQrScanner = () => {
     scannerControlsRef.current?.stop();
@@ -6194,7 +6214,7 @@ export default function App() {
         throw new Error("Failed to fetch settings");
       }
       const data = await res.json();
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId)) return;
       const nextSettings = applyOrganizerProfileToSettings(
         buildSettingsFromResponse(settingsRef.current, data),
         nextOrganizerProfile,
@@ -6222,19 +6242,19 @@ export default function App() {
         throw new Error((data as any)?.error || "Failed to fetch email status");
       }
       const nextStatus = data as AdminEmailStatusResponse;
-      if (selectedEventIdRef.current !== eventId) return nextStatus;
+      if (!isCurrentWorkspace(eventId)) return nextStatus;
       setEmailStatus(nextStatus);
       return nextStatus;
     } catch (err) {
       console.error("Failed to fetch email status", err);
-      if (selectedEventIdRef.current === eventId) {
+      if (isCurrentWorkspace(eventId)) {
         setEmailStatus(null);
         const message = err instanceof Error ? err.message : "Failed to fetch email status";
         setEmailTestMessage(`Failed: ${message}`);
       }
       return null;
     } finally {
-      if (selectedEventIdRef.current === eventId) {
+      if (isCurrentWorkspace(eventId)) {
         setEmailStatusLoading(false);
       }
     }
@@ -6348,14 +6368,15 @@ export default function App() {
         throw new Error(data?.error || "Failed to fetch LLM usage summary");
       }
       const summary = data as LlmUsageSummary;
+      if (!isCurrentWorkspace(eventId)) return null;
       setLlmUsageSummary(summary);
       return summary;
     } catch (err) {
       console.error("Failed to fetch LLM usage summary", err);
-      setLlmUsageError(err instanceof Error ? err.message : "Failed to fetch LLM usage summary");
+      if (isCurrentWorkspace(eventId)) setLlmUsageError(err instanceof Error ? err.message : "Failed to fetch LLM usage summary");
       return null;
     } finally {
-      setLlmUsageLoading(false);
+      if (isCurrentWorkspace(eventId)) setLlmUsageLoading(false);
     }
   };
 
@@ -6380,17 +6401,17 @@ export default function App() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to fetch documents");
       }
-      if (selectedEventIdRef.current !== eventId) return [];
+      if (!isCurrentWorkspace(eventId)) return null;
       const rows = Array.isArray(data) ? data as EventDocumentRecord[] : [];
       setDocuments(rows);
       setSelectedDocumentForChunksId((prev) => prev && rows.some((document) => document.id === prev) ? prev : rows[0]?.id || "");
       return rows;
     } catch (err) {
       console.error("Failed to fetch documents", err);
-      setDocumentsMessage(err instanceof Error ? err.message : "Failed to fetch documents");
-      return [];
+      if (isCurrentWorkspace(eventId)) setDocumentsMessage(err instanceof Error ? err.message : "Failed to fetch documents");
+      return null;
     } finally {
-      setDocumentsLoading(false);
+      if (isCurrentWorkspace(eventId)) setDocumentsLoading(false);
     }
   };
 
@@ -6565,7 +6586,7 @@ export default function App() {
         throw new Error("Failed to fetch messages");
       }
       const data = await res.json();
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId)) return;
 
       const rawItems = Array.isArray(data)
         ? data
@@ -7486,7 +7507,7 @@ export default function App() {
     });
   };
 
-  const syncPublicChatHistory = async (options?: { afterId?: number; silent?: boolean }) => {
+  const syncPublicChatHistory = async (options?: { afterId?: number; silent?: boolean; signal?: AbortSignal }) => {
     if (!publicEventSlug || !publicChatSenderId) return null;
     const afterId = Math.max(0, options?.afterId ?? 0);
     try {
@@ -7494,11 +7515,12 @@ export default function App() {
       if (afterId > 0) {
         params.set("after_id", String(afterId));
       }
-      const res = await apiFetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}/chat/history?${params.toString()}`);
+      const res = await apiFetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}/chat/history?${params.toString()}`, { signal: options?.signal });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to sync event chat");
       }
+      if (options?.signal?.aborted) return null;
       const payload = data as PublicEventChatHistoryResponse;
       const serverRows = Array.isArray(payload.items)
         ? payload.items
@@ -8181,11 +8203,13 @@ export default function App() {
   ) => {
     const append = Boolean(options.append);
     const preserveLoaded = Boolean(options.preserveLoaded);
+    if (!isCurrentWorkspace(eventId) || (preserveLoaded && registrationFetchPendingRef.current)) return;
     const query = options.query === undefined ? registrationSearchQueryRef.current : normalizeSearchQuery(options.query);
     const sortKey = options.sortKey || registrationSortKeyRef.current;
     const sortDirection = options.sortDirection || registrationSortDirectionRef.current;
     const status = options.status === undefined ? registrationStatusFilterRef.current : options.status;
     const requestId = ++registrationFetchSequenceRef.current;
+    registrationFetchPendingRef.current = requestId;
     const existingRows = registrationRowsRef.current;
     const offset = append ? existingRows.length : 0;
     if (append) setRegistrationLoadingMore(true);
@@ -8200,29 +8224,38 @@ export default function App() {
       });
       if (query) params.set("search", query);
       if (status !== "all") params.set("status", status);
-      const res = await apiFetch(`/api/registrations?${params.toString()}`);
-      if (!res.ok) {
-        throw new Error("Failed to fetch registrations");
+      const isCurrent = () => isCurrentWorkspace(eventId) &&
+        requestId === registrationFetchSequenceRef.current &&
+        query === registrationSearchQueryRef.current && sortKey === registrationSortKeyRef.current &&
+        sortDirection === registrationSortDirectionRef.current && status === registrationStatusFilterRef.current;
+      const loadPage = async (pageOffset: number) => {
+        params.set("offset", String(pageOffset));
+        const response = await apiFetch(`/api/registrations?${params.toString()}`);
+        if (!response.ok) throw new Error("Failed to fetch registrations");
+        const data = await response.json();
+        return { headers: response.headers, rows: Array.isArray(data) ? data as Registration[] : [] };
+      };
+      const page = await loadPage(offset);
+      if (!isCurrent()) return;
+      const rows = page.rows;
+      const nextRowsById = new Map((append ? existingRows : []).map(row => [row.id, row]));
+      for (const row of rows) nextRowsById.set(row.id, row);
+      let hasMore = page.headers.get("X-Registration-Has-More") === "true";
+      // Keep the loaded window fresh when records move between pages.
+      for (let pageOffset = REGISTRATION_PAGE_SIZE;
+        preserveLoaded && hasMore && pageOffset < existingRows.length;
+        pageOffset += REGISTRATION_PAGE_SIZE) {
+        const nextPage = await loadPage(pageOffset);
+        if (!isCurrent()) return;
+        for (const row of nextPage.rows) nextRowsById.set(row.id, row);
+        hasMore = nextPage.headers.get("X-Registration-Has-More") === "true";
       }
-      const data = await res.json();
-      if (selectedEventIdRef.current !== eventId || requestId !== registrationFetchSequenceRef.current) return;
-      const rows = Array.isArray(data) ? data as Registration[] : [];
-      const nextRows = append || preserveLoaded
-        ? (() => {
-            const seen = new Set<string>();
-            return [...(append ? existingRows : rows), ...(append ? rows : existingRows)]
-              .filter((row) => {
-                if (seen.has(row.id)) return false;
-                seen.add(row.id);
-                return true;
-              });
-          })()
-        : rows;
+      const nextRows = [...nextRowsById.values()];
       registrationRowsRef.current = nextRows;
       setRegistrations(nextRows);
 
       const headerNumber = (name: string, fallback: number) => {
-        const raw = res.headers.get(name);
+        const raw = page.headers.get(name);
         if (raw === null) return fallback;
         const value = Number(raw);
         return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
@@ -8233,7 +8266,7 @@ export default function App() {
         cancelled: headerNumber("X-Registration-Cancelled", append || preserveLoaded ? registrationCounts.cancelled : rows.filter((row) => row.status === "cancelled").length),
         checked_in: headerNumber("X-Registration-Checked-In", append || preserveLoaded ? registrationCounts.checked_in : rows.filter((row) => row.status === "checked-in").length),
       });
-      setRegistrationHasMore(res.headers.get("X-Registration-Has-More") === "true");
+      setRegistrationHasMore(hasMore);
       if (append) {
         setRegistrationVisibleCount((count) => count + REGISTRATION_PAGE_SIZE);
       } else if (!preserveLoaded) {
@@ -8251,7 +8284,8 @@ export default function App() {
     } catch (err) {
       console.error("Failed to fetch registrations", err);
     } finally {
-      if (append && requestId === registrationFetchSequenceRef.current) setRegistrationLoadingMore(false);
+      if (registrationFetchPendingRef.current === requestId) registrationFetchPendingRef.current = 0;
+      if (append && isCurrentWorkspace(eventId)) setRegistrationLoadingMore(false);
     }
   };
 
@@ -8286,13 +8320,14 @@ export default function App() {
 
   const fetchRegistrationChatBatches = async (eventId = selectedEventId, options?: { silent?: boolean }) => {
     if (!eventId) return;
+    const requestVersion = ++workspaceReadVersionsRef.current.batches;
     const silent = Boolean(options?.silent);
     if (!silent) setRegistrationChatBatchesLoading(true);
     try {
       const res = await apiFetch(`/api/registrations/chats?event_id=${encodeURIComponent(eventId)}`);
       const data = await res.json().catch(() => ([]));
       if (!res.ok) throw new Error(data?.error || "Failed to fetch registration chat batches");
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.batches) return;
       setRegistrationChatBatches(Array.isArray(data) ? data as RegistrationChatBatch[] : []);
     } catch (err) {
       console.error("Failed to fetch registration chat batches", err);
@@ -8304,6 +8339,7 @@ export default function App() {
 
   const fetchPublicInboxConversations = async (eventId = selectedEventId, options?: { silent?: boolean }) => {
     if (!eventId) return;
+    const requestVersion = ++workspaceReadVersionsRef.current.inbox;
     const silent = Boolean(options?.silent);
     if (!silent) {
       setPublicInboxLoading(true);
@@ -8315,7 +8351,7 @@ export default function App() {
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to fetch public inbox");
       }
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.inbox) return;
       const rawItems = Array.isArray((data as { items?: unknown[] }).items) ? (data as { items: unknown[] }).items : [];
       const items = rawItems
         .map((item) => normalizePublicInboxConversationSummary(item))
@@ -8349,6 +8385,7 @@ export default function App() {
       setPublicInboxConversationMessages([]);
       return;
     }
+    const requestVersion = ++workspaceReadVersionsRef.current.thread;
     const silent = Boolean(options?.silent);
     if (!silent) {
       setPublicInboxConversationLoading(true);
@@ -8364,7 +8401,7 @@ export default function App() {
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to fetch conversation");
       }
-      if (selectedEventIdRef.current !== eventId || selectedPublicInboxSenderIdRef.current !== senderId) return;
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.thread || selectedPublicInboxSenderIdRef.current !== senderId) return;
       const normalizedConversation = normalizePublicInboxConversationSummary((data as PublicInboxConversationDetailResponse).conversation);
       const normalizedMessages = Array.isArray((data as PublicInboxConversationDetailResponse).messages)
         ? (data as PublicInboxConversationDetailResponse).messages
@@ -8410,6 +8447,10 @@ export default function App() {
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to update conversation status");
       }
+      if (!isCurrentWorkspace(selectedEventId) ||
+        selectedPublicInboxSenderIdRef.current !== selectedPublicInboxSenderId) return true;
+      workspaceReadVersionsRef.current.inbox++;
+      workspaceReadVersionsRef.current.thread++;
       const nextStatus = normalizePublicInboxConversationStatusValue((data as { conversation_status?: string }).conversation_status || status);
       setPublicInboxConversations((current) =>
         current.map((item) =>
@@ -8468,6 +8509,10 @@ export default function App() {
         throw new Error((data as { error?: string }).error || "Failed to send reply");
       }
 
+      if (!isCurrentWorkspace(selectedEventId) ||
+        selectedPublicInboxSenderIdRef.current !== selectedPublicInboxSenderId) return true;
+      workspaceReadVersionsRef.current.inbox++;
+      workspaceReadVersionsRef.current.thread++;
       const payload = data as PublicInboxReplyResponse;
       const normalizedStatus = normalizePublicInboxConversationStatusValue(payload.conversation_status);
       const normalizedMessage = normalizePublicInboxMessage(payload.message);

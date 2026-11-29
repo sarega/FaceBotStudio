@@ -71,6 +71,11 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
       await page.setViewport({ width: 1440, height: 1000 });
       page.on("dialog", (dialog) => void dialog.accept());
       await page.setCookie({ name: "fbs_session", value: "test-owner", url: "http://localhost:3197" });
+      await page.evaluateOnNewDocument((id) => {
+        sessionStorage.setItem("facebotstudio-workspace-session-v1", JSON.stringify({
+          eventId: id, activeTab: "event", eventWorkspaceView: "setup",
+        }));
+      }, eventId);
       await page.goto("http://localhost:3197", { waitUntil: "networkidle0" });
       await page.waitForSelector('select[aria-label="Event organizer"]');
       const choices = await page.$eval('select[aria-label="Event organizer"]', (select) => Array.from((select as HTMLSelectElement).options, (option) => option.value));

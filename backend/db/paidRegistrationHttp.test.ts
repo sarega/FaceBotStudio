@@ -165,13 +165,13 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     const freeSettings = await db.getSettingsMap(freeEvent.id);
     assert.equal(freeSettings.event_public_page_enabled, "1");
     assert.equal(freeSettings.event_public_registration_enabled, "1");
-    assert.equal(freeSettings.event_catalog_visible, "0");
+    assert.equal(freeSettings.event_catalog_visible, "1");
     assert.equal(freeSettings.event_public_bot_enabled, "1");
     const freePublic = await fetch(origin + "/api/public/events/" + freeEvent.slug);
     assert.equal(freePublic.status, 200);
     assert.equal((await freePublic.json()).event.registration_enabled, true);
     const allCatalogEntries = await (await fetch(origin + "/api/public/events")).json();
-    assert.equal(allCatalogEntries.events.some(({ slug }: { slug: string }) => slug === freeEvent.slug), false);
+    assert.equal(allCatalogEntries.events.some(({ slug }: { slug: string }) => slug === freeEvent.slug), true);
     const oldFree = await db.createEvent({ name:"Existing web-only session",organizer_id:"org_default" });
     assert.equal((await db.getEventById(oldFree.id))?.status, "pending");
     const enabled = await fetch(origin + "/api/events/" + oldFree.id + "/enable-web-registration", {
@@ -1092,11 +1092,12 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     const teamCsvUrl = `${origin}/api/registrations/export?event_id=${event.id}&language=en&roster=`;
     const teamCsv = await fetch(teamCsvUrl + "active", { headers: operatorAccess });
     assert.equal(teamCsv.status, 200, await teamCsv.clone().text());
-    assert.match(teamCsv.headers.get("content-disposition") ?? "", /-active\.csv/);
+    assert.match(teamCsv.headers.get("content-disposition") ?? "", /Active-Attendee-Roster_http-paid-workshop_\d{4}-\d{2}-\d{2}\.csv/);
     assert.equal(teamCsv.headers.get("cache-control"), "private, no-store");
     const teamText = await teamCsv.text();
-    assert.match(teamText, /"One","Guest","Checked in","Adult","250\.00","","","test-owner@example\.com"/);
+    assert.match(teamText, /"One","Guest","Checked in","Adult","250\.00","","",""/);
     assert.match(teamText, /"Awaiting payment"/);
+    assert.doesNotMatch(teamText, /test-owner@example\.com/);
     assert.doesNotMatch(teamText, /booking_reference|customer_id|Expired|Cancelled/);
     const confirmedCsv = await fetch(teamCsvUrl + "confirmed", { headers: staffHeaders });
     assert.equal(confirmedCsv.status, 200);

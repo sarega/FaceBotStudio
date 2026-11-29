@@ -1,3 +1,4 @@
+import { startWorkspacePolling } from "../../../lib/workspacePolling";
 import { thaiTransferTime,thaiTransferInput } from "../../../../backend/paidSlipFields";
 import { AttendeePhoneEditor } from "../../../components/AttendeePhoneEditor";
 import { PaidTransferReportExport } from "../../reports/components/PaidTransferReportExport";
@@ -487,24 +488,36 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
   const [liveSummary,setLiveSummary]=useState<{eventId:string;pending:number;warnings:number}|null>(null);
   const [summaryUnavailable,setSummaryUnavailable]=useState(false);
   useEffect(()=>{
-    const controller=new AbortController();let inFlight=false;
-    async function load(){
-      if(inFlight||controller.signal.aborted)return;
-      inFlight=true;
-      try{
-        const response=await fetchRef.current(prefix+"/summary",{signal:controller.signal,cache:"no-store"});
-        if(!response.ok)throw Error("summary");
-        const result=await response.json();const data=result.summary??result;
-        if(!controller.signal.aborted){
-          setLiveSummary({eventId,pending:Number(data.pending_review_bookings??0),warnings:Number(data.warning_bookings??0)});setSummaryUnavailable(false);
-        }
-      }catch{if(!controller.signal.aborted)setSummaryUnavailable(true);}finally{inFlight=false;}
-    }
-    void load();
-    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},15000);
-    window.addEventListener("focus",load);window.addEventListener("meetrix:paid-booking-updated",load);
-    return()=>{controller.abort();window.clearInterval(timer);window.removeEventListener("focus",load);window.removeEventListener("meetrix:paid-booking-updated",load);};
-  },[prefix,eventId,refresh]);
+    const controller = new AbortController();
+    const stop = startWorkspacePolling(async () => {
+      try {
+        const response = await fetchRef.current(prefix + "/summary", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error("Summary unavailable");
+        const result = await response.json();
+        const data = result.summary ?? result;
+        if (controller.signal.aborted) return;
+        setLiveSummary({
+          eventId,
+          pending: Number(data.pending_review_bookings ?? 0),
+          warnings: Number(data.warning_bookings ?? 0),
+        });
+        setSummaryUnavailable(false);
+      } catch {
+        if (!controller.signal.aborted) setSummaryUnavailable(true);
+      }
+    }, 15_000);
+    window.addEventListener("focus", stop.refresh);
+    window.addEventListener("meetrix:paid-booking-updated", stop.refresh);
+    return () => {
+      controller.abort();
+      stop();
+      window.removeEventListener("focus", stop.refresh);
+      window.removeEventListener("meetrix:paid-booking-updated", stop.refresh);
+    };
+  }, [prefix, eventId]);
   const localSummary=liveSummary?.eventId===eventId?liveSummary:null;
   const pendingCount=localSummary?.pending??Number(summary?.pending_review_bookings??0);
   const warningCount=localSummary?.warnings??Number(summary?.warning_bookings??0);
