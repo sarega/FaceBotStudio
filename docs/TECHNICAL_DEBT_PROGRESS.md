@@ -8,7 +8,7 @@ Branch `perf/phase01-polling`. Baseline and verified remote main on 2026-11-30 (
 | 03 | Local acceptance checks passed | npm gates, test-only CI, verified disposable PostgreSQL 16 run and coverage baseline. |
 | 02 | Local acceptance checks passed | Shared OpenRouter gateway, model ownership, organization-scoped ledger and separate account/key limits. |
 | 04 | Local acceptance checks passed | Nine focused route modules, unchanged ordered route manifest, real PDF smoke. |
-| 05 | Pending | Measure App state and effects, then extract ownership by workflow. |
+| 05 | Local acceptance checks passed | Workspace and notification hooks, settings and session ownership, Chromium idle trace. |
 | 06 | Pending | Compare manifest and initial transfer, then verify dependency and asset usage. |
 | 07 | Pending | Set up adapter parity and migration fixtures, then measure queries. |
 
@@ -120,3 +120,22 @@ Moved 30 route registrations into nine focused modules. `server.ts` fell from 24
 HTTP fixtures verify scoped roster pagination, translation and stale-write rejection, staff permissions, organization-scoped AI settings, notification state, and payment lifecycle across the moved routes. Real Chromium smoke tests also covered transfer and logistics PDFs with synthetic payment data. The final offline gate passed 171 tests with three optional PostgreSQL skips. Lint, typecheck and build passed. Existing localhost Vite HMR port warnings do not affect fixture HTTP or browser results.
 
 The remainder of the composition root still owns large payment mutation and provider webhook implementations. They remain candidates for subsequent bounded extractions. Revert the Phase 04 checkpoint to roll back the route move. Next is Phase 05 frontend ownership and lifecycle.
+
+## Phase 05 checkpoint — 2026-11-30
+
+Base `8902fc0`. Frontend responsibility inventory and changes:
+
+| Area | Current owner |
+| --- | --- |
+| Staff session, role preview, route bootstrap, customer entry points | `App.tsx` still coordinates route/auth gates and user/event selection. Existing per-event gate changes when the identity, role or event changes. |
+| Workspace polling and initial loads | `useWorkspaceDataLifecycle` owns the recurring effects for event, roster, logs, inbox and Context documents. Manual actions and mutation reads still use the existing App callbacks. |
+| Desktop notifications | `useDesktopNotifications` owns browser permission, background audit reads, opt-in storage and delivery. Aborts when the previous request loses its scope. Preference changes write only to the current user's key. |
+| Navigation state | `workspace/session.ts` owns tab types, role defaults and session persistence. The sidebar and event screen use the same tab/view types. |
+| Settings defaults and compatibility | `workspace/settings.ts` owns initialized, event-scoped and loaded settings shapes. Organizer overlays continue through the same normalization. AI Management remains the model write surface. |
+| Event drafts, registration search and selection, customer checkout, floating Agent, scanner and overlays | Existing workflow owners retain these state and mutation contracts. No new app-wide context. |
+
+`App.tsx` shrank from 12,109 to 10,749 lines and top-level `useEffect` calls fell from 64 to 56. This measures ownership moved from the shell. Browser render timing was not profiled. A browser regression opens the lazy Settings screen through Workspace Setup and tracks workspace request paths for 16 seconds after idle. Existing organizer edit, save, reload and creation are exercised before that check. Focused tests cover compatibility with old settings and resetting event fields while preserving global values. Scheduler tests retain hide/resume, slow-request and isolation coverage.
+
+The local Chrome run observed zero workspace API calls during the idle Settings window. The final offline suite passed 173 tests with three optional PostgreSQL skips. Lint, typecheck and build passed.
+
+Revert the Phase 05 checkpoint to restore prior frontend ownership. Phase 06 begins with manifest transfer and package usage measurements.

@@ -1,3 +1,4 @@
+import type { EventWorkspaceView } from "../../workspace/session";
 import { parseEventLocalizations, normalizeLocale, type EventTranslation, type EventTranslationDrafts } from "../../../lib/eventLocalization";
 import { EventScheduleEditor } from "./EventScheduleEditor";
 import { resolvePublicHeaderColor, resolvePublicLayout, getPublicHeaderForeground } from "../../../lib/publicEventPageBranding";
@@ -90,7 +91,6 @@ import type {
   Settings,
 } from "../../../types";
 
-type EventWorkspaceView = "setup" | "public";
 type PublicSetupPanel = "essentials" | "design" | "people" | "support" | "preview";
 
 const PUBLIC_SETUP_PANELS: Array<{ id: PublicSetupPanel; label: string }> = [

@@ -110,6 +110,8 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
         }
         return request.abort();
       });
+      const pageErrors: string[] = [];
+      page.on("pageerror", error => pageErrors.push(String(error)));
       await page.setViewport({ width: 1440, height: 1000 });
       page.on("dialog", (dialog) => void dialog.accept());
       await page.setCookie({ name: "fbs_session", value: "test-owner", url: origin });
@@ -147,6 +149,46 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
       const browserEvent = await response.json();
       assert.equal((await db.getSettingsMap(browserEvent.id)).event_public_organizer_profile_id, second.id);
       console.log("Browser: create, switch, Save Event Setup and reload passed; foreign organizer excluded");
+      await page.waitForFunction((id) => {
+        const session = JSON.parse(sessionStorage.getItem("facebotstudio-workspace-session-v1") || "{}");
+        return session.eventId === id;
+      }, {}, browserEvent.id);
+      await page.waitForNetworkIdle();
+      const openWorkspaceSetup = await page.evaluate(() => {
+        const menu = Array.from(document.querySelectorAll("button")).find(button =>
+          button.getClientRects().length && [button.title, button.textContent?.trim()].some(label =>
+            label?.startsWith("Workspace Setup") || label?.startsWith("ตั้งค่าพื้นที่ทำงาน")));
+        menu?.click();
+        return Boolean(menu);
+      });
+      assert.ok(openWorkspaceSetup, "Workspace Setup menu is available");
+      await page.waitForFunction(() => Array.from(document.querySelectorAll("button")).some(button =>
+        [button.title, button.textContent?.trim()].some(label => label === "Settings Center" || label === "ศูนย์การตั้งค่า")));
+      await page.evaluate(() => {
+        const settings = Array.from(document.querySelectorAll("button")).find(button =>
+          button.getClientRects().length && [button.title, button.textContent?.trim()].some(label => label === "Settings Center" || label === "ศูนย์การตั้งค่า"));
+        settings?.click();
+      });
+      await page.waitForFunction(() => {
+        const discard = Array.from(document.querySelectorAll("button")).find(button =>
+          button.textContent?.trim() === "Leave Without Saving");
+        discard?.click();
+        return Boolean(document.querySelector('input[list="settings-timezones"]'));
+      }, { timeout: 8000 }).catch(error => {
+        assert.fail(`Settings did not render: ${pageErrors.join(", ") || error.message}`);
+      });
+      await page.waitForNetworkIdle();
+      const workspaceRequests: string[] = [];
+      const workspacePaths = new Set([
+        "/api/messages", "/api/registrations", "/api/registrations/chats", "/api/checkin-sessions",
+        "/api/documents", "/api/llm/usage-summary", "/api/public-inbox", "/api/public-inbox/conversation",
+      ]);
+      page.on("request", request => {
+        const url = new URL(request.url());
+        if (workspacePaths.has(url.pathname)) workspaceRequests.push(url.pathname);
+      });
+      await delay(16_000);
+      assert.deepEqual(workspaceRequests, [], "idle Settings must not poll another workspace");
     } finally { await browser.close(); }
   } finally {
     child.kill("SIGTERM");
