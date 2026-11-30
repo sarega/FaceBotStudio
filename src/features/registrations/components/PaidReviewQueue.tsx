@@ -4,6 +4,7 @@ import { thaiTransferTime,thaiTransferInput } from "../../../../backend/paidSlip
 import { AttendeePhoneEditor } from "../../../components/AttendeePhoneEditor";
 import { PaidTransferReportExport } from "../../reports/components/PaidTransferReportExport";
 import { RegistrationSectionHeader } from "./RegistrationSectionHeader";
+import { BookingPaymentDeadline } from "./BookingPaymentDeadline";
 import { getRosterStatus, RegistrationStatusTag } from "./RegistrationStatusTag";
 import { PaidBookingOperations, type BookingEditRequest } from "./PaidBookingOperations";
 import { PaidProofForm } from "../../../components/PaidProofForm";
@@ -525,6 +526,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
 }) {
   const [open, setOpen] = useState(false);
   const [openReviewIds, setOpenReviewIds] = useState<Set<string>>(() => new Set());
+  const [elapsedDeadlines, setElapsedDeadlines] = useState<Record<string, number>>({});
   const [rows, setRows] = useState<Review[]>();
   const [loadedReference, setLoadedReference] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
@@ -772,13 +774,14 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
         {visibleRows && visibleRows.length > 0 && <div className="grid gap-1.5">{visibleRows.map((review) => {
           const path=prefix+"/bookings/"+encodeURIComponent(review.booking_id);
           const customerName = `${review.customer_first_name} ${review.customer_last_name}`.trim() || review.customer_email;
-          const canUpload = review.booking_state === "awaiting_payment" ||
+          const bookingStatus = getRosterStatus(review.booking_state === "awaiting_payment" &&
+            (elapsedDeadlines[review.booking_id] === review.due_ms || review.due_ms <= Date.now()) ? "expired" : review.booking_state);
+          const canUpload = bookingStatus === "awaiting_payment" ||
             review.booking_state === "verification_pending" || review.cash_confirmed || review.balance_due_minor > 0;
           const scannedTotal = scannedSlipTotal(review.proofs.map(proof => proof.scan?.amountMinor));
           const isSupporting = review.booking_state === "confirmed" && review.balance_due_minor === 0;
           const scanMismatch = !isSupporting && scannedTotal != null && scannedTotal !== (review.balance_due_minor || review.total_minor);
           const hasFlag = review.payment_warning || scanMismatch || review.attendees.some(attendee => attendee.price_flagged);
-          const bookingStatus = getRosterStatus(review.booking_state);
           return <details key={review.booking_id} open={reference ? true : undefined} onToggle={event => {
             if (event.target !== event.currentTarget) return;
             const expanded = event.currentTarget.open;
@@ -799,7 +802,11 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                   <span className="mt-0.5 block text-xs font-normal text-slate-500">{t(`${review.attendee_count} คน`, `${review.attendee_count} attendees`)} · {review.booking_reference}</span>
                 </span>
               </span>
-              <span className="flex flex-wrap items-center gap-1"><SlipStatus review={review} language={language}/>{hasFlag&&<span className="registration-payment-flag">{scanMismatch || review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}</span>
+              <span className="min-w-0 space-y-1">
+                <span className="flex flex-wrap items-center gap-1"><SlipStatus review={review} language={language}/>{hasFlag&&<span className="registration-payment-flag">{scanMismatch || review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}</span>
+                <BookingPaymentDeadline status={bookingStatus} dueMs={review.due_ms} language={language}
+                  onExpired={() => setElapsedDeadlines(current => ({ ...current, [review.booking_id]: review.due_ms }))} />
+              </span>
               <span className="whitespace-nowrap text-right font-semibold tabular-nums text-slate-900">{money.format(review.total_minor/100)}</span>
               <ChevronDown className="h-4 w-4 text-slate-500 group-open/review:rotate-180" aria-hidden="true" />
             </summary>

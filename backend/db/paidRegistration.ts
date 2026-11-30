@@ -1532,12 +1532,14 @@ export function* readPaidAdminBooking(eventId: string, organizationId: string, r
      FROM paid_payment_attempts a JOIN paid_proofs p ON p.attempt_id=a.id
      WHERE a.booking_id=? AND p.deleted_ms IS NULL ORDER BY a.sequence`, String(row.id),
   );
-  const canApplyCoupon = Number(row.unpaid_without_attempts) === 1 && Number(row.due_ms) > Date.now() && row.coupon_code == null;
+  const now = Date.now();
+  const state = row.state === "awaiting_payment" && Number(row.due_ms) <= now ? "expired" : row.state;
+  const canApplyCoupon = Number(row.unpaid_without_attempts) === 1 && Number(row.due_ms) > now && row.coupon_code == null;
   const fields=yield* readPaidSeminarForm(eventId);
   const [contactRow]=yield query("SELECT contact_json FROM paid_bookings WHERE id=?",String(row.id));
   const answers=(raw:unknown)=>Object.fromEntries((JSON.parse(String(raw||"{}")).answers??[]).map((a:{key:string;value:string})=>[a.key,a.value]));
   const locks=(raw:unknown)=>{const value=JSON.parse(String(raw||"{}")).admin_locked_fields;return Array.isArray(value)?value.filter((k:unknown)=>typeof k==="string"):[];};
-  return { ...row, surplus_settlements:surplusSettlements, surplus_minor:Math.max(0,Number(row.verified_cash_minor)-Number(row.total_minor)-Number(row.settled_surplus_minor)), proofs, can_apply_coupon: canApplyCoupon, registration_fields:fields, registration_locked_fields:locks(contactRow?.contact_json),
+  return { ...row, state, surplus_settlements:surplusSettlements, surplus_minor:Math.max(0,Number(row.verified_cash_minor)-Number(row.total_minor)-Number(row.settled_surplus_minor)), proofs, can_apply_coupon: canApplyCoupon, registration_fields:fields, registration_locked_fields:locks(contactRow?.contact_json),
     registration_answers:answers(contactRow?.contact_json),
     coupon_discount_minor: row.coupon_discount_minor == null ? null : Number(row.coupon_discount_minor), pending_proofs: Number(row.pending_proofs), cash_confirmed: Number(row.cash_confirmed) === 1, balance_due_minor: Number(row.balance_due_minor),
     attendee_prices: attendeePrices.map(({contact_json,...attendee}) => ({ ...attendee, unit_minor: Number(attendee.unit_minor), registration_answers:answers(contact_json), registration_locked_fields:locks(contact_json) })), credit_used_minor:Number(row.credit_used_minor),credit_issued_minor:Number(row.credit_issued_minor), total_minor:Number(row.total_minor),version:Number(row.version),due_ms:Number(row.due_ms),
@@ -1591,7 +1593,8 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
   if (!booking) throw new PaidBookingError("booking_not_found");
   if (Number(booking.version)!==version) throw new PaidBookingError("version_conflict");
   const now=Date.now();
-  const previous=String(booking.state);
+  const previous = action === "reinstate" && booking.state === "awaiting_payment" && Number(booking.due_ms) <= now
+    ? "expired" : String(booking.state);
   let state=previous, payment=String(booking.payment_state), due=Number(booking.due_ms);
   let correction: { total_minor: number; balance_due_minor: number } | undefined;
   let couponConfirmed = false;
