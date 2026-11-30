@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.45 - 2026-11-30
+
+- Reduce background polling and defer loading admin screens until needed.
+- Consolidate AI model settings and reduce database reads for event model assignments.
+- Update Express and Chromium dependencies for security and PDF generation.
+- Send direct payments with missing, invalid, or mismatched amounts to manual review.
+
 ## 0.11.44 - 2026-11-29
 
 - Inspect an event's schedule, registrations and payment status in one Admin Agent request, with live progress and priorities based on current records.
