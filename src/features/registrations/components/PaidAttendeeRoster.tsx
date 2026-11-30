@@ -4,6 +4,7 @@ import { paidSeminarFields } from "../../../../backend/paidSeminarFields";
 import { RegistrationStatusTag, getRosterStatus } from "./RegistrationStatusTag";
 import type { AppLanguage } from "../../../lib/i18n";
 import type { PaidRosterPerson } from "./paidRosterTypes";
+import { BookingPaymentDeadline } from "./BookingPaymentDeadline";
 
 type Props = {
   checkerMode?: boolean;
@@ -97,6 +98,7 @@ function BookingReference({ reference, language, onManage }: {
 
 export function PaidAttendeeRoster({people,total,onRefresh,language,onCancelBooking,onManageBooking,checkerMode=false}:Props) {
   const [widths, setWidths] = useState(rosterColumnWidths);
+  const [elapsedDeadlines, setElapsedDeadlines] = useState<Record<string, number>>({});
   const drag = useRef<{ index: number; startX: number; startWidth: number } | null>(null);
   if (!total) return null;
   const t = (th: string, en: string) => language === "th" ? th : en;
@@ -154,7 +156,10 @@ export function PaidAttendeeRoster({people,total,onRefresh,language,onCancelBook
         </tr></thead>
         <tbody className="divide-y divide-slate-100">
           {people.map(person => {
-            const status = getRosterStatus(person.booking_state, person.checked_in_ms != null);
+            const dueMs = person.due_ms;
+            const state = person.booking_state === "awaiting_payment" && dueMs != null &&
+              (elapsedDeadlines[person.booking_id] === dueMs || dueMs <= Date.now()) ? "expired" : person.booking_state;
+            const status = getRosterStatus(state, person.checked_in_ms != null);
             const firstInBooking = !shownBookings.has(person.booking_id);
             shownBookings.add(person.booking_id);
             const canCancel = firstInBooking && status === "awaiting_payment" &&
@@ -166,6 +171,10 @@ export function PaidAttendeeRoster({people,total,onRefresh,language,onCancelBook
                   <RegistrationStatusTag status={status} language={language} />
                   {!checkerMode&&person.payment_warning&&<button type="button" className="registration-payment-flag" title={t("เปิดใบจองเพื่อตรวจสอบ","Open booking for review")} onClick={()=>onManageBooking?.(person.booking_reference)}><Flag size={14} fill="currentColor"/>{person.amount_mismatch?t("ยอดสลิปไม่ตรง","Amount mismatch"):person.booking_price_flagged?t("ปักธงราคา","Price flagged"):t("ต้องตรวจสอบ","Needs review")}</button>}
                 </div>
+                {!checkerMode && firstInBooking && <BookingPaymentDeadline status={status} dueMs={dueMs} language={language}
+                  onExpired={() => {
+                    if (dueMs != null) setElapsedDeadlines(current => ({ ...current, [person.booking_id]: dueMs }));
+                  }} />}
                 {!checkerMode && person.attendee_phone && <a className="mt-1 block text-xs font-normal text-blue-700 underline"
                   href={`tel:${person.attendee_phone.replace(/[^+0-9]/g, "")}`}
                   title={t("เบอร์โทรส่วนตัว", "Personal phone")}>{person.attendee_phone}</a>}

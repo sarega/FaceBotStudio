@@ -532,15 +532,17 @@ test("paid groups reserve capacity, replay safely, and expire once", async () =>
       version: 2, holdMinutes: 1440 }), /hold_cutoff_reached/);
     setCutoff.run(settings.cutoffMs, operationsEvent.id);
     fixture.prepare("UPDATE paid_bookings SET created_ms=1,due_ms=2 WHERE id=?").run(operationsBooking.id);
-    assert.equal(await db.expirePaidBookings(operationsEvent.id), 1);
+    const expiredBeforeSweep = await db.readPaidAdminBooking(operationsEvent.id, "org_default", operationsBooking.reference);
+    assert.equal(expiredBeforeSweep?.state, "expired");
+    assert.equal(expiredBeforeSweep?.version, 2);
     const beforeReinstatement = Date.now();
     const restored = await db.managePaidBooking({ ...common, action: "reinstate", key: "reinstate",
-      version: 3, holdMinutes: 7 * 1440 });
+      version: 2, holdMinutes: 7 * 1440 });
     assert.equal(restored.status, "awaiting_payment");
     assert.ok(Date.parse(restored.due_at) >= beforeReinstatement + 7 * 86_400_000);
     assert.ok(Date.parse(restored.due_at) <= Date.now() + 7 * 86_400_000);
     const cancelled = await db.managePaidBooking({ ...common, action: "cancel", key: "cancel",
-      version: 4 });
+      version: 3 });
     assert.equal(cancelled.status, "cancelled");
     assert.equal((await db.readPaidEventSummary(operationsEvent.id, "org_default"))?.held_attendees, 0);
     // Opt-in, idempotent reminder for 24h+ holds that are nearing the payment deadline.

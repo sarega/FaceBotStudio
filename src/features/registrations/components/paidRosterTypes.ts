@@ -6,6 +6,7 @@ export type PaidRosterPerson = {
   customer_first_name:string;customer_last_name:string;customer_email:string;
   booking_reference:string;booking_state:string;payment_state:string;booking_version:number;
   checked_in_ms:number|null;
+  due_ms?:number;
   unit_minor:number; booking_total_minor:number; pending_slip_minor:number|null;
   answers:Record<string,string>; booking_answers:Record<string,string>;
 };

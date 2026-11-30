@@ -2,6 +2,7 @@ import { Lock, LockOpen, Pencil, Check, X } from "lucide-react";
 import { paidSeminarFields, type PaidSeminarField } from "../../../../backend/paidSeminarFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PaymentWindowInput, readPaymentWindowMinutes } from "./PaymentWindowInput";
+import { BookingPaymentDeadline } from "./BookingPaymentDeadline";
 
 type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type Booking = {
@@ -96,6 +97,7 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
   const [busy, setBusy] = useState(false);
   const [noticeSent, setNoticeSent] = useState(false);
   const [couponApplied, setCouponApplied] = useState<{ code: string; totalMinor: number }>();
+  const [elapsedDeadline, setElapsedDeadline] = useState<number>();
   const noticeInput = useRef<HTMLTextAreaElement>(null);
   const fetchRef = useRef(apiFetch);
   fetchRef.current = apiFetch;
@@ -203,14 +205,16 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
     }catch(failure){setError((failure instanceof Error&&errorLabels[failure.message])||["บันทึกการล็อกไม่สำเร็จ","Could not update field lock."]);}
     finally{setBusy(false);}
   }
-  const actions = booking?.state === "expired" ? ["reinstate"] :
+  const bookingStatus = booking?.state === "awaiting_payment" &&
+    (elapsedDeadline === booking.due_ms || booking.due_ms <= Date.now()) ? "expired" : booking?.state;
+  const actions = bookingStatus === "expired" ? ["reinstate"] :
     booking?.state === "confirmed" && booking.payment_state === "verified"
       ? booking.cash_confirmed || booking.total_minor > (booking.balance_due_minor ?? 0)
         ? [...(booking.pending_proofs ? [] : ["correct_price",...(booking.registration_fields?.some(f=>f.key==="room_preference"&&f.scope==="attendee")?["adjust_room"]:[]),...(Number(booking.surplus_minor)>0?["settle_surplus"]:[])]),
           ...(booking.balance_due_minor > 0 && !booking.pending_proofs ? ["payment_notice"] : []),
           ...(booking.checked_in || booking.balance_due_minor > 0 || booking.pending_proofs || Number(booking.settled_surplus_minor)>0 || Number(booking.surplus_minor)>0 ? [] : ["refund", "credit"])]
         : booking.credit_used_minor > 0 && !booking.checked_in ? ["credit"] : [] :
-    booking?.state === "awaiting_payment" && booking.due_ms > Date.now() ? [...(booking.can_apply_coupon ? ["apply_coupon"] : []), "extend", "cancel"] :
+    booking && bookingStatus === "awaiting_payment" ? [...(booking.can_apply_coupon ? ["apply_coupon"] : []), "extend", "cancel"] :
     booking?.state === "verification_pending" || booking?.state === "payment_exception" ? ["cancel"] : [];
   const selectedAction = actions.includes(chosenAction) ? chosenAction : actions[0];
   useEffect(() => {
@@ -223,7 +227,11 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
     <div className="space-y-2 text-sm">
       {busy && !booking && <p role="status">{t("กำลังโหลดใบจอง…", "Loading booking…")}</p>}
       {booking && <div className="space-y-1.5">
-        <p>{t("กำหนดชำระ", "Payment deadline")} {new Date(booking.due_ms).toLocaleString(locale, { timeZone: "Asia/Bangkok" })} · {t("เช็กอินแล้ว", "Checked in")} {booking.checked_in}</p>
+        {bookingStatus === "awaiting_payment" || bookingStatus === "expired" || bookingStatus === "verification_pending"
+          ? <BookingPaymentDeadline status={bookingStatus} dueMs={booking.due_ms} language={language}
+              onExpired={() => setElapsedDeadline(booking.due_ms)} />
+          : <p>{t("กำหนดชำระ", "Payment deadline")} {new Date(booking.due_ms).toLocaleString(locale, { timeZone: "Asia/Bangkok" })}</p>}
+        <p>{t("เช็กอินแล้ว", "Checked in")} {booking.checked_in}</p>
         {!!booking.refunds?.length && <p>{t("บันทึกคืนเงินแล้ว", "Refund recorded")} {booking.refunds.map(item => `${money.format(item.amount_minor / 100)} · ${item.reference}`).join(", ")}</p>}
         {booking.credit_issued_minor > 0 && <p>{t("เครดิตที่ออกให้", "Credit issued")} {money.format(booking.credit_issued_minor / 100)}</p>}
         {booking.credit_used_minor > 0 && <p>{booking.state === "cancelled" ? t("คืนเครดิตที่ใช้", "Credit restored") : t("ใช้เครดิต", "Credit applied")} {money.format(booking.credit_used_minor / 100)}</p>}
