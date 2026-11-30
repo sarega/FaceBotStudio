@@ -122,6 +122,7 @@ POST	/api/events/:eventId/paid-registration/bookings/:id/manage	requireRoles(["o
 POST	/api/events/:eventId/paid-registration/bookings/:id/review	requireRoles(["owner", "admin"]) → paidSettingsScope
 POST	/api/events/:eventId/paid-registration/bookings/:id/proof-analysis	requireRoles(["owner", "admin"]) → paidSettingsScope → paidSlipAnalysisRateLimit → paidProofBody
 POST	/api/events/:eventId/paid-registration/bookings/:id/proofs/:attemptId/analysis	requireRoles(["owner","admin"]) → paidSettingsScope → paidStoredSlipAnalysisRateLimit
+POST	/api/events/:eventId/paid-registration/bookings/:id/proofs/:attemptId/auto-analysis	requireRoles(["owner", "admin"]) → paidSettingsScope → paidStoredSlipAnalysisRateLimit
 POST	/api/customer/paid-bookings/:eventId/:id/proofs	requireVerifiedCustomer → paidProofUploadRateLimit → paidProofBody
 POST	/api/events/:eventId/paid-registration/bookings/:id/proofs	requireRoles(["owner", "admin"]) → paidSettingsScope → paidProofUploadRateLimit → paidProofBody
 GET	/api/events/:eventId/paid-registration/bookings/:id/proofs/:attemptId	requireRoles(["owner", "admin"]) → paidSettingsScope

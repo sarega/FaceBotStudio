@@ -6,6 +6,8 @@
 - Consolidate AI model settings and reduce database reads for event model assignments.
 - Update Express and Chromium dependencies for security and PDF generation.
 - Send direct payments with missing, invalid, or mismatched amounts to manual review.
+- Read payment slips automatically after upload and show the amount and transfer time for staff review.
+- Let staff move the Admin Agent bubble and enable the Help bubble from Settings.
 
 ## 0.11.44 - 2026-11-29
 
