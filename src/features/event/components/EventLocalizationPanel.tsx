@@ -141,7 +141,7 @@ export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSa
         <button type="button" disabled={locked || !canWrite || Boolean(draft)} className={buttonClass}
           onClick={() => void run(() => onSync(locale, current), "ตรวจและอัปเดตคำแปลของภาษานี้แล้ว")}>อัปเดตภาษานี้จากต้นฉบับที่บันทึกแล้ว</button>
         <span className="text-xs">
-          {current.published ? "เผยแพร่แล้ว" : Object.keys(current.fields).length ? "ฉบับร่าง" : "ยังไม่มีคำแปล"}
+          {current.published ? "เผยแพร่แล้ว" : Object.values(current.fields).some(value => value.trim()) ? "ยังไม่แสดงบนหน้าสาธารณะ · กดเผยแพร่คำแปล" : "ยังไม่มีคำแปล"}
           {stale ? " · ต้นฉบับมีการเปลี่ยนแปลง" : ""}
           {reviewFields ? " · รอตรวจ " + reviewFields + " ช่อง" : ""}
           {draft ? " · ยังไม่ได้บันทึก" : ""}

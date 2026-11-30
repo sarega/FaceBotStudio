@@ -13,7 +13,7 @@ import { startWorkspacePolling, createRefreshGate } from "./lib/workspacePolling
 import { FloatingAdminAgent, type AdminAgentWindowMode } from "./features/agent/components/FloatingAdminAgent";
 import { parseEventSchedule } from "./lib/eventSchedule";
 import { eventContentFingerprint, eventTextFingerprint, extractEventContent, normalizeLocale, parseEventLocalizations, type EventTranslation, type EventTranslationDrafts, displayEventLanguage } from "./lib/eventLocalization";
-import { eventTranslationTargets, initialEventTranslation, syncEventTranslation } from "./lib/eventTranslationSync";
+import { eventTranslationTargets, initialEventTranslation, publishFirstGeneratedEventTranslation, syncEventTranslation } from "./lib/eventTranslationSync";
 import { EventChannelAssignments } from "./features/event/components/EventChannelAssignments";
 import { EVENT_FILTERS, eventMatchesFilter, type EventFilter } from "./lib/eventFilters";
 const PaidCarpoolPanel = lazy(() => import("./features/registrations/components/PaidCarpoolPanel").then(({ PaidCarpoolPanel }) => ({ default: PaidCarpoolPanel })));
@@ -5833,18 +5833,30 @@ export default function App() {
     const pending = targets.filter(([, record]) => !record.sourceBlocks ||
       record.sourceFingerprint !== fingerprint || record.sourceLanguage !== primary);
     const report = (text: string) => setEventTranslationStatus({ eventId, text });
+    const unpublishedNotice = (updates: Record<string, EventTranslation> = {}) => {
+      const drafts = targets.filter(([locale, record]) => {
+        const translation = updates[locale] ?? record;
+        return !translation.published && Object.values(translation.fields).some(value => value.trim());
+      }).map(([locale]) => displayEventLanguage(locale));
+      return drafts.length ? "ยังไม่เผยแพร่ " + drafts.join(", ") + " · เปิดภาษานั้นแล้วกดเผยแพร่คำแปล" : "";
+    };
     if (!targets.length) {
       report(primary ? "บันทึกต้นฉบับแล้ว · ยังไม่ได้เลือกภาษาที่จะอัปเดต" : "บันทึกต้นฉบับแล้ว · กรุณาเลือกภาษาต้นฉบับ");
       return;
     }
     if (!pending.length) {
       const review = targets.filter(([, record]) => Object.keys(record.suggestions ?? {}).length).map(([locale]) => locale);
-      report(review.length ? "ตรวจคำแปลที่เสนอในภาษา " + review.join(", ") : "คำแปลทุกภาษาเป็นปัจจุบัน");
+      report([
+        review.length ? "ตรวจคำแปลที่เสนอในภาษา " + review.join(", ") : "คำแปลทุกภาษาเป็นปัจจุบัน",
+        unpublishedNotice(),
+      ].filter(Boolean).join(" · "));
       return;
     }
     try {
       const results = await Promise.allSettled(pending.map(async ([locale, record]) =>
-        [locale, await generateUpdatedEventTranslation(locale, record, source, previous, eventId)] as const,
+        [locale, publishFirstGeneratedEventTranslation(
+          record, await generateUpdatedEventTranslation(locale, record, source, previous, eventId),
+        )] as const,
       ));
       const updates: Record<string, EventTranslation> = {};
       const failed: string[] = [];
@@ -5858,8 +5870,12 @@ export default function App() {
       if (Object.keys(updates).length) await saveEventTranslationChanges(updates, expected, source, eventId);
       const review = targets.filter(([locale, record]) =>
         Object.keys((updates[locale] ?? record).suggestions ?? {}).length).map(([locale]) => locale);
+      const newlyPublished = pending.filter(([locale, record]) => !record.published && updates[locale]?.published)
+        .map(([locale]) => displayEventLanguage(locale));
       report([
         Object.keys(updates).length ? "อัปเดตคำแปลแล้ว " + Object.keys(updates).join(", ") : "บันทึกต้นฉบับแล้ว",
+        newlyPublished.length ? "เผยแพร่แล้ว " + newlyPublished.join(", ") : "",
+        unpublishedNotice(updates),
         review.length ? "รอตรวจ " + review.join(", ") : "",
         failed.length ? "อัปเดตไม่สำเร็จ " + failed.join(", ") + " · กดอัปเดตอีกครั้งเพื่อลองใหม่เฉพาะภาษาที่ค้าง" : "",
       ].filter(Boolean).join(" · "));
@@ -9623,12 +9639,19 @@ export default function App() {
     : null;
 
   if (isPublicEventRoute) {
+    const contentLanguages = publicEventPage?.event.content_languages ?? [];
+    const contentLanguage = publicEventPage?.event.content_language;
+    const publicPageLocale = contentLanguage === "th" || contentLanguage === "en" ? contentLanguage : attendeeLocale;
+    const selectedContentLanguage = contentLanguages.includes(requestedEventLocale) ? requestedEventLocale : contentLanguage;
     return (
       <PublicEventPageScreen
-        locale={attendeeLocale}
-        languageControl={publicEventPage?.event.content_languages?.some(code => code !== "th" && code !== "en")
-          ? <select className="public-page-control rounded-lg border px-2 py-1 text-sm" aria-label="Event language"
-              value={requestedEventLocale} onChange={event => {
+        locale={publicPageLocale}
+        languageControl={contentLanguages.length === 0 ? attendeeLanguageControl
+          : contentLanguages.length === 1 ? null
+          : contentLanguages.includes("th") && contentLanguages.includes("en") && contentLanguages.length === 2
+            ? attendeeLanguageControl
+          : <select className="public-page-control rounded-lg border px-2 py-1 text-sm" aria-label="Event language"
+              value={selectedContentLanguage} onChange={event => {
                 const locale = event.target.value;
                 if (locale === "th" || locale === "en") {
                   setAttendeeLocale(locale);
@@ -9637,12 +9660,11 @@ export default function App() {
                   setEventContentLocale({ slug: publicEventSlug, locale });
                 }
               }}>
-              {[...new Set(["th", "en", ...publicEventPage.event.content_languages])].map(code =>
+              {contentLanguages.map(code =>
                 <option key={code} value={code}>{displayEventLanguage(code)}</option>,
               )}
-            </select>
-          : attendeeLanguageControl}
-        themeControl={<AttendeeThemeSelect locale={attendeeLocale} mode={attendeeTheme} onChange={setAttendeeTheme} />}
+            </select>}
+        themeControl={<AttendeeThemeSelect locale={publicPageLocale} mode={attendeeTheme} onChange={setAttendeeTheme} />}
         page={publicEventPage}
         loading={publicEventLoading}
         errorMessage={publicEventError}
