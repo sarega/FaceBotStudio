@@ -1,5 +1,6 @@
 import type { EventWorkspaceView } from "../../workspace/session";
 import { parseEventLocalizations, normalizeLocale, type EventTranslation, type EventTranslationDrafts } from "../../../lib/eventLocalization";
+import { eventTranslationTargets } from "../../../lib/eventTranslationSync";
 import { EventScheduleEditor } from "./EventScheduleEditor";
 import { resolvePublicHeaderColor, resolvePublicLayout, getPublicHeaderForeground } from "../../../lib/publicEventPageBranding";
 import { EventLocalizationPanel } from "./EventLocalizationPanel";
@@ -561,10 +562,8 @@ export function EventWorkspaceScreen({
     }).catch(()=>{if(!controller.signal.aborted)setPaidSeats(null);});
     return () => controller.abort();
   }, [apiFetch, selectedEventId]);
-  const canUpdateLanguages = !!normalizeLocale(savedEventContentLanguage) &&
-    Object.entries(parseEventLocalizations(settings.event_translations_json)).some(([locale, record]) =>
-      locale !== normalizeLocale(settings.event_content_language) && record.autoUpdate !== false,
-    );
+  const canUpdateLanguages = eventTranslationTargets(normalizeLocale(settings.event_content_language),
+    parseEventLocalizations(settings.event_translations_json)).length > 0;
   const currentPaidSeats=paidSeats?.eventId===selectedEventId?paidSeats:null;
   const [mobileWorkspaceBrowserOpen, setMobileWorkspaceBrowserOpen] = useState(false);
   const [publicMediaUploadKey, setPublicMediaUploadKey] = useState("");

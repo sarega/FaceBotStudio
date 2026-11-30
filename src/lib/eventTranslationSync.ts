@@ -1,17 +1,28 @@
 import { hasEventDescriptionMarkup, renderEventDescriptionHtml } from "./eventDescriptionHtml";
 import {
   TRANSLATABLE_EVENT_FIELDS, eventContentFingerprint, eventTextFingerprint,
-  type EventContent, type EventTranslation, type EventTranslationField, type TranslationBlocks,
+  type EventContent, type EventLocalizations, type EventTranslation, type EventTranslationField, type TranslationBlocks,
 } from "./eventLocalization";
 
 export const initialEventTranslation: EventTranslation = { fields: {}, sourceFingerprint: "", published: false };
 
+export function eventTranslationTargets(primary: string, translations: EventLocalizations): [string, EventTranslation][] {
+  if (!primary) return [];
+  const configured = Object.entries(translations).filter(([locale]) => locale !== primary);
+  if (!configured.length) return [[primary.split("-")[0] === "en" ? "th" : "en", initialEventTranslation]];
+  return configured.filter(([, record]) => record.autoUpdate !== false);
+}
+
+function translationContentNodes(nodes: NodeListOf<ChildNode>) {
+  return Array.from(nodes).filter(node =>
+    node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()),
+  );
+}
+
 function descriptionNodes(value: string) {
   const template = document.createElement("template");
   template.innerHTML = value;
-  return Array.from(template.content.childNodes).filter(node =>
-    node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()),
-  );
+  return translationContentNodes(template.content.childNodes);
 }
 
 export function splitTranslationField(field: EventTranslationField, value = "") {
@@ -28,13 +39,20 @@ export function splitTranslationField(field: EventTranslationField, value = "") 
   });
 }
 
-function markupSignature(value: string): string {
-  const structure = (node: Node): unknown => {
-    if (node.nodeType !== Node.ELEMENT_NODE) return null;
-    const element = node as Element;
-    return [element.tagName, [...element.attributes].map(attr => [attr.name, attr.value]).sort(), [...element.children].map(structure)];
+function preserveDescriptionMarkup(source: string, translated: string) {
+  const replaceText = (original: Node[], output: Node[]) => {
+    if (original.length !== output.length) throw Error("คำแปลเปลี่ยนโครงสร้าง Description");
+    original.forEach((node, index) => {
+      const match = output[index];
+      if (node.nodeType !== match.nodeType || node.nodeName !== match.nodeName) throw Error("คำแปลเปลี่ยนโครงสร้าง Description");
+      if (node.nodeType === Node.TEXT_NODE) node.textContent = match.textContent;
+      else replaceText(translationContentNodes(node.childNodes), translationContentNodes(match.childNodes));
+    });
   };
-  return JSON.stringify(descriptionNodes(value).map(structure).filter(Boolean));
+  const template = document.createElement("template");
+  template.innerHTML = source;
+  replaceText(translationContentNodes(template.content.childNodes), descriptionNodes(translated));
+  return template.innerHTML;
 }
 
 export function matchTranslationBlocks(before: string[], after: string[]) {
@@ -232,10 +250,7 @@ export async function syncEventTranslation(input: {
       if (!piece.id) return piece.value;
       const output = translated[piece.id];
       if (!output?.trim()) throw Error("Translation was incomplete");
-      if (plan.field === "event_description" && markupSignature(output) !== markupSignature(payload[piece.id])) {
-        throw Error("Translation changed the description markup");
-      }
-      return output;
+      return plan.field === "event_description" ? preserveDescriptionMarkup(payload[piece.id], output) : output;
     });
     const proposal = proposals.join("");
     const value = plan.holdField ? plan.currentValue : proposals.map((piece, index) => plan.text[index].keptValue ?? piece).join("");
