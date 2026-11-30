@@ -10,7 +10,7 @@ Branch `perf/phase01-polling`. Baseline and verified remote main on 2026-11-30 (
 | 04 | Local acceptance checks passed | Nine focused route modules, unchanged ordered route manifest, real PDF smoke. |
 | 05 | Local acceptance checks passed | Workspace and notification hooks, settings and session ownership, Chromium idle trace. |
 | 06 | Local acceptance checks passed | Entry gzip down 44%, verified lazy routes, clean install, QR/PDF smoke and audit. |
-| 07 | Pending | Set up adapter parity and migration fixtures, then measure queries. |
+| 07 | Local acceptance checks passed | Shared parity suite, fresh and historical migrations, 901 → 1 model assignment query. |
 
 ## Phase 01 checkpoint — 2026-11-30
 
@@ -58,13 +58,13 @@ Use Node 24 and `npm ci`. The install downloads the Chrome version configured by
 
 | Command | Contents |
 | --- | --- |
-| `npm test` | All discovered TypeScript regression files under `backend` and `src`. Three PostgreSQL checks skip explicitly. |
+| `npm test` | All discovered TypeScript regression files under `backend` and `src`. PostgreSQL checks skip explicitly. The current suite has four optional PostgreSQL cases. |
 | `npm run test:unit` | Pure logic and mock-based tests outside the database and browser suites. |
 | `npm run test:integration` | SQLite, HTTP and Chrome suites with optional PostgreSQL checks reported as skips. |
 | `npm run test:coverage` | Default suite with Node's line, branch and function coverage for loaded modules. |
 | `npm run test:postgres` | PostgreSQL migrations, paid concurrency and staff credentials on disposable databases. |
 
-For PostgreSQL, provision three empty local databases named `paid_registration_test`, `paid_registration_fresh_test` and `staff_email_test`. Provide their loopback URLs as `PAID_TEST_POSTGRES_URL`, `PAID_TEST_POSTGRES_FRESH_URL` and `STAFF_TEST_POSTGRES_URL`, respectively. Use new disposable databases for each run. The runner rejects missing or non-loopback URLs, wrong names and query overrides. The CI PostgreSQL service creates these databases for each job. The default gate omits those URLs and does not inherit application or provider credentials.
+For PostgreSQL, provision four empty local databases named `paid_registration_test`, `paid_registration_fresh_test`, `staff_email_test` and `adapter_parity_test`. Provide their loopback URLs as `PAID_TEST_POSTGRES_URL`, `PAID_TEST_POSTGRES_FRESH_URL`, `STAFF_TEST_POSTGRES_URL` and `ADAPTER_PARITY_POSTGRES_URL`, respectively. Use new disposable databases for each run. The runner rejects missing or non-loopback URLs, wrong names and query overrides. The CI PostgreSQL service creates these databases for each job. The default gate omits those URLs and does not inherit application or provider credentials.
 
 ESLint checks Hook order, unreachable statements and duplicate switch labels across TypeScript. Typed floating-promise checks start with the polling scheduler and fetch-timeout implementation. Expand typed rules as individual modules move out of the monolith. Workflow runner configuration follows [GitHub's PostgreSQL service documentation](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers). Typed linting follows [typescript-eslint's configuration documentation](https://typescript-eslint.io/getting-started/typed-linting/).
 
@@ -160,3 +160,42 @@ The entry gzip transfer fell about 44%. The largest chunk fell below Vite's exis
 - Compatible audit updates include Express's proxy-address parser, body parser, Vite and sanitizer. The npm advisory report moved from 25 production dependency findings including one critical to 12 findings with zero critical. The remaining ten high findings are in the Puppeteer dependency chain and npm proposes a major Puppeteer upgrade. The remaining moderate findings come through Express and its qs range. No forced upgrade was applied.
 - Clean install, lint, typecheck and build passed. The offline suite passed 174 tests with three PostgreSQL skips, including Chromium navigation to lazy staff, public and customer routes and a QR encode/decode round trip. The optional isolated transfer and logistics PDF smoke passed.
 - Revert the Phase 06 checkpoint to roll back the lazy boundaries, dependency graph and browser installer configuration. If a fresh install is needed after the revert, use the old lockfile. Continue with Phase 07 adapter parity and query measurements.
+
+
+## Phase 07 checkpoint — 2026-11-30
+
+Base `2c96751`. Both adapters expose the same 240 async method names, including the new scoped model-assignment list. Runtime selection still uses PostgreSQL when configured and SQLite locally. Shared payment business rules in `paidRegistration.ts`, interfaces in `types.ts` and reporting mappers in `readModels.ts` sit above the dialect-specific connections and transaction managers.
+
+| Area | Dialect difference or checked contract |
+| --- | --- |
+| Settings and scope | Event-setting rows override globals in the same way. Compare-and-set rejects stale edits. Model assignments query only events owned by the requested organization and honor a stored blank and legacy fallback. |
+| Booking, coupons, payment and approval | The paid command layer is shared. SQLite wraps command execution in its write transaction. PostgreSQL locks the event row and serializes verified payment identity with transaction advisory locks where required. Existing PostgreSQL races verify one hold winner, paid proof review replay, duplicate cross-event settlement denial and one check-in side effect. |
+| Financial fields and dates | Amounts remain integer satang. PostgreSQL may return big integer aggregates as strings and SQLite returns numbers. The parity fixture compares domain amounts exactly after normalization and covered proof bytes, date correction, room repricing, surplus settlement and full refund replay. Bangkok usage aggregation boundary is covered in Phase 02. |
+| Logistics, notifications and permissions | Shared fixture covers single-room validation, persisted room/carpool drafts, per-user notification state, scoped staff assignment, cross-organization denial and isolated AI usage. |
+| Migration and recovery | PostgreSQL serializes ordered migrations with an advisory lock and applies each transactionally. Fresh-schema and historical paid-upgrade fixtures passed. SQLite initializes and extends its schema using its existing bootstrap and compatibility columns. This checkpoint has no new migration, schema rewrite or persistent backfill. |
+
+### Query evidence
+
+AI Management previously hydrated each event's settings and registration counts, then looked up its model. The response only uses the event ID, name and assigned model. A single scoped query now selects those fields. The shared SQL uses existing organizer and event-settings keys and falls back to the legacy global row only when the event setting is absent.
+
+Run `node --import tsx scripts/profileEventModelAssignments.ts` for SQLite. To include PostgreSQL, set `ADAPTER_PARITY_POSTGRES_URL` to the disposable loopback fixture. The script uses temporary synthetic tables, checks response equality, measures seven warmed repetitions and prints both plans. The comparison uses 400 events, 8,000 registrations and 200 events in the measured organization. Half the matching events lack an override.
+
+| Engine | Legacy statements → batch | Median legacy → batch |
+| --- | ---: | ---: |
+| SQLite | 901 → 1 | 8.669 → 0.186 ms |
+| PostgreSQL 16 | 901 → 1 | 81.518 → 0.612 ms |
+
+The benchmark runs the legacy statement sequence serially. Production pool scheduling and load can change wall-clock times. PostgreSQL used a hash join and selected a scan of the small event fixture, with a 0.312 ms server execution time. SQLite used the existing composite event-settings key and legacy settings key. This evidence did not justify an additional index.
+
+### Gates and rollback
+
+- Lint, typecheck, manifest build and route verification passed. The final offline gate passed 175 tests with four PostgreSQL skips.
+- The shared parity fixture passed on both engines. The PostgreSQL gate ran seven tests with no skips on four fresh disposable PostgreSQL 16 databases. The cluster stopped cleanly.
+- Roll back the Phase 07 code by reverting its checkpoint. There is no new migration or persistent data conversion to roll back. Production telemetry, hosted CI execution, physical desktop delivery and camera hardware remain separate operational checks.
+
+
+## Program handoff
+
+The local execution sequence is complete. The branch contains distinct Phase 01 `dedf53d`, Phase 03 `1c407e9`, Phase 02 `4a8d524`, Phase 04 `8902fc0`, Phase 05 `eff73d2`, Phase 06 `2c96751` and Phase 07 checkpoints. The Phase 07 checkpoint is the commit that adds this entry. The last read of `origin/main` returned `5da192d`. Publishing and production verification remain separate decisions.
+
+Remaining debt includes Puppeteer-chain advisories needing a major upgrade review, the Express/qs advisories, and further bounded decomposition of the remaining backend financial write paths and frontend shell. This program left migrations and production data intact. When resuming, start with the remaining evidence gaps rather than repeating the completed checkpoints.

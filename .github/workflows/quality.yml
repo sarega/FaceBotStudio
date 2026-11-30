@@ -50,7 +50,7 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          for database in paid_registration_test paid_registration_fresh_test staff_email_test; do
+          for database in paid_registration_test paid_registration_fresh_test staff_email_test adapter_parity_test; do
             docker exec "$POSTGRES_CONTAINER" createdb --username postgres "$database"
           done
       - run: npm run test:postgres
@@ -58,3 +58,4 @@ jobs:
           PAID_TEST_POSTGRES_URL: postgres://postgres:fixture@127.0.0.1:5432/paid_registration_test
           PAID_TEST_POSTGRES_FRESH_URL: postgres://postgres:fixture@127.0.0.1:5432/paid_registration_fresh_test
           STAFF_TEST_POSTGRES_URL: postgres://postgres:fixture@127.0.0.1:5432/staff_email_test
+          ADAPTER_PARITY_POSTGRES_URL: postgres://postgres:fixture@127.0.0.1:5432/adapter_parity_test

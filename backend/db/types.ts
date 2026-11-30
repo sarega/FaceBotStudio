@@ -1084,6 +1084,12 @@ export interface LlmUsageSummaryRow {
   selected_event_models: LlmUsageModelSummaryRow[];
 }
 
+export interface EventModelAssignmentRow {
+  id: string;
+  name: string;
+  model: string;
+}
+
 export interface AppDatabase {
   driver: "postgres" | "sqlite";
   initialize(): Promise<void>;
@@ -1141,6 +1147,7 @@ export interface AppDatabase {
   close(): Promise<void>;
   getSettingsMap(eventId?: string): Promise<Record<string, string>>;
   getSettingValue(key: string, eventId?: string): Promise<string | undefined>;
+  listEventModelAssignments(organizationId: string): Promise<EventModelAssignmentRow[]>;
   compareAndSetEventSetting(eventId: string, key: string, expected: string, value: string): Promise<boolean>;
   upsertSettings(entries: Record<string, string>, eventId?: string): Promise<void>;
   getRegistrationById(id: string): Promise<RegistrationRow | undefined>;

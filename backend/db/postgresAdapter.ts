@@ -1,3 +1,4 @@
+import { eventModelAssignmentsSql, mapLlmUsageModelSummaryRow, mapLlmUsageTotalsRow } from "./readModels";
 import type { PaidCarpoolUpdate } from "../carpoolPlan";
 import { listCoupons, upsertCoupon, deleteCoupon, applyCoupon, type CouponInput } from "./paidCoupons";
 import { paidCarpoolPlan, paidRoomingPlan, type PaidRoomingUpdate, readPaidAdminBooking, managePaidBooking, type PaidAdminAction, readPaidEventSummary, readPaidRegistrationReport, listPaidAttendeeRoster, createPaidMessengerDraft, confirmPaidMessengerDraft, type PaidMessengerDraftInput, type PaidMessengerConfirmInput, readPaidMessengerStatus, createPaidMessengerLinkToken, exchangePaidMessengerLinkToken, unlinkPaidMessenger, readPaidMessengerCustomer, listPaidReviewQueue, listDailyPaidTransfers, readPaidCredential, checkInPaidCredential, readPaidPaymentInstructions, reviewPaidProof, type PaidReviewInput, type PaidReviewSortOrder, readPaidProof, submitPaidProof, type PaidProofInput, OWNED_BOOKING_LIST_SQL, serializePaidBookingList, createPaidBooking, expirePaidBookings, readPaidCatalog, readOwnedPaidBooking, readPaidCreditBalance, cancelOwnedPaidBooking, reinstateOwnedPaidBooking, readPaidSettings, savePaidSettings, PaidBookingError, type PaidSettingsInput, type PaidBookingInput, type PaidCommand, type PaidRow } from "./paidRegistration";
@@ -59,9 +60,8 @@ import type {
   CustomerNotificationPreferencesRow,
   UpdateCustomerNotificationPreferencesInput,
   NotificationDeliveryRow,
-  LlmUsageModelSummaryRow,
   LlmUsageSummaryRow,
-  LlmUsageTotalsRow,
+  EventModelAssignmentRow,
   OrganizerProfileRow,
   OrganizerFinancialProfileRow,
   UpdateOrganizerFinancialProfileInput,
@@ -168,39 +168,6 @@ const llmCostKnownSql = `COALESCE(
 )`;
 const llmUnknownCostCountSql = `COUNT(CASE WHEN NOT (${llmCostKnownSql}) THEN 1 END) AS unknown_cost_count`;
 const llmUsageScopeSql = "event_id IN (SELECT id FROM events WHERE organizer_id = $1)";
-
-function emptyLlmUsageTotals(): LlmUsageTotalsRow {
-  return {
-    request_count: 0,
-    prompt_tokens: 0,
-    completion_tokens: 0,
-    total_tokens: 0,
-    estimated_cost_usd: 0,
-    unknown_cost_count: 0,
-    last_used_at: null,
-  };
-}
-
-function mapLlmUsageTotalsRow(row?: Record<string, unknown>) {
-  if (!row) return emptyLlmUsageTotals();
-  return {
-    request_count: Number(row.request_count || 0),
-    prompt_tokens: Number(row.prompt_tokens || 0),
-    completion_tokens: Number(row.completion_tokens || 0),
-    total_tokens: Number(row.total_tokens || 0),
-    estimated_cost_usd: Number(row.estimated_cost_usd || 0),
-    unknown_cost_count: Number(row.unknown_cost_count || 0),
-    last_used_at: typeof row.last_used_at === "string" ? row.last_used_at : null,
-  } satisfies LlmUsageTotalsRow;
-}
-
-function mapLlmUsageModelSummaryRow(row: Record<string, unknown>) {
-  return {
-    provider: String(row.provider || "openrouter"),
-    model: String(row.model || ""),
-    ...mapLlmUsageTotalsRow(row),
-  } satisfies LlmUsageModelSummaryRow;
-}
 
 function mapRegistrationEmailDeliveryRow(row?: Record<string, unknown>) {
   if (!row) return null;
@@ -1116,6 +1083,10 @@ export class PostgresAppDatabase implements AppDatabase {
 
     const globalRow = await this.pool.query<{ value: string }>("SELECT value FROM settings WHERE key = $1", [key]);
     return globalRow.rows[0]?.value;
+  }
+
+  async listEventModelAssignments(organizationId: string): Promise<EventModelAssignmentRow[]> {
+    return (await this.pool.query<EventModelAssignmentRow>(eventModelAssignmentsSql("$1"), [organizationId])).rows;
   }
 
   async getEventSettingUpdatedAt(eventId: string, key: string) {

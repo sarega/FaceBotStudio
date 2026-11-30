@@ -13,8 +13,10 @@ const postgresFixtures = {
   PAID_TEST_POSTGRES_URL: "paid_registration_test",
   PAID_TEST_POSTGRES_FRESH_URL: "paid_registration_fresh_test",
   STAFF_TEST_POSTGRES_URL: "staff_email_test",
+  ADAPTER_PARITY_POSTGRES_URL: "adapter_parity_test",
 };
 const postgresTests = [
+  "backend/db/adapterParity.test.ts",
   "backend/db/paidRegistrationPostgres.test.ts",
   "backend/db/staffEmail.test.ts",
 ];

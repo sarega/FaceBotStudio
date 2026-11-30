@@ -9,7 +9,7 @@ import type { AuthenticatedRequest, EventScopeOptions } from "../http/requestTyp
 import { fetchWithTimeout } from "../runtime/fetchWithTimeout";
 
 type Dependencies = {
-  appDb: Pick<AppDatabase, "getSettingsMap" | "getSettingValue" | "getLlmUsageSummary" | "getLlmUsageDetails" | "listEvents" | "listUsers" | "getEventById" | "upsertSettings">;
+  appDb: Pick<AppDatabase, "getSettingsMap" | "getSettingValue" | "getLlmUsageSummary" | "getLlmUsageDetails" | "listEventModelAssignments" | "listUsers" | "getEventById" | "upsertSettings">;
   requireAuth: RequestHandler;
   requireRoles: (roles: UserRole[]) => RequestHandler;
   requireEventScope: (options?: EventScopeOptions) => RequestHandler;
@@ -44,7 +44,7 @@ export function registerAiManagementRoutes(app: Application, {
       const settings=await appDb.getSettingsMap();
       const [usage,details]=await Promise.all([appDb.getLlmUsageSummary(organizationId),appDb.getLlmUsageDetails(organizationId)]);
       const owner=req.auth!.user.role==="owner";
-      const events=await Promise.all((await appDb.listEvents(organizationId)).map(async e=>({id:e.id,name:e.name,model:await appDb.getSettingValue("llm_model",e.id)||""})));
+      const events = await appDb.listEventModelAssignments(organizationId);
       const admins=owner?(await appDb.listUsers()).filter(u=>u.organization_id===organizationId&&u.role==="admin"&&u.is_active&&!isEventScopedUser(u)).map(u=>({id:u.id,name:u.display_name||u.username})): [];
       let grants:string[]=[];try{grants=JSON.parse(await appDb.getSettingValue("ai_management_admin_ids")||"[]");}catch{}
       const slipModel = await appDb.getSettingValue("ai_slip_model");
