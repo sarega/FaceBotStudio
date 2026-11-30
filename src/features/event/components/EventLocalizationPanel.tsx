@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Globe, RefreshCw } from "lucide-react";
 import { EventDescriptionHtmlEditor } from "../../../components/EventDescriptionHtmlEditor";
+import { ActionButton } from "../../../components/shared/AppUi";
 import { renderEventDescriptionHtml } from "../../../lib/eventDescriptionHtml";
 import type { Settings } from "../../../types";
 import {
@@ -115,6 +117,37 @@ export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSa
         </select>
       </label>
     </div>
+    {locale && primary && <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <ActionButton tone="blue" disabled={locked || !canWrite || Boolean(draft)}
+          onClick={() => void run(() => onSync(locale, current), "ตรวจและอัปเดตคำแปลของภาษานี้แล้ว")}>
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          อัปเดตภาษานี้จากต้นฉบับที่บันทึกแล้ว
+        </ActionButton>
+        {!current.published && <ActionButton tone="blue" active
+          disabled={locked || !canWrite || !Object.values(fields).some(value => value.trim()) || !!reviewFields}
+          onClick={() => saveDraft(true)}>
+          <Globe className="h-4 w-4" aria-hidden="true" />
+          เผยแพร่คำแปล
+        </ActionButton>}
+        {hasSavedDraftChanges && <ActionButton tone="blue" active disabled={locked || Boolean(draft) || !!reviewFields}
+          onClick={() => persist({ ...current, publishedFields: { ...current.fields } }, "เผยแพร่ฉบับร่างที่บันทึกไว้แล้ว")}>
+          <Globe className="h-4 w-4" aria-hidden="true" />
+          เผยแพร่ฉบับร่างที่บันทึกไว้
+        </ActionButton>}
+        {draft && <ActionButton tone={current.published ? "blue" : "neutral"} active={current.published}
+          disabled={locked || !canWrite} onClick={() => saveDraft(current.published)}>
+          {current.published ? "บันทึกและเผยแพร่การแก้ไข" : "บันทึกฉบับร่าง"}
+        </ActionButton>}
+      </div>
+      <p className="text-xs text-slate-600">
+        {current.published ? "เผยแพร่แล้ว" : Object.values(current.fields).some(value => value.trim()) ? "ฉบับร่าง · ยังไม่แสดงบนหน้าสาธารณะ" : "ยังไม่มีคำแปล"}
+        {stale ? " · ต้นฉบับมีการเปลี่ยนแปลง" : ""}
+        {reviewFields ? " · รอตรวจ " + reviewFields + " ช่อง" : ""}
+        {draft ? " · ยังไม่ได้บันทึก" : ""}
+      </p>
+    </div>}
+    {(busy || message) && <p role="status" className="text-xs text-slate-600">{busy ? "กำลังประมวลผล…" : message}</p>}
     {primary && <fieldset disabled={locked} className="flex flex-wrap gap-x-3 gap-y-2 rounded-lg border px-3 pb-2">
       <legend className="px-1 text-xs">ภาษาที่รวมในปุ่มอัปเดตทุกภาษา</legend>
       {options.filter(([id]) => id !== primary).map(([id, name]) => {
@@ -137,16 +170,6 @@ export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSa
       <EventDescriptionHtmlEditor key="original" value={settings.event_description} onChange={value => onChange({ event_description: value })} onUploadImage={onUploadImage} />
     </div>}
     {locale && primary && <>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={locked || !canWrite || Boolean(draft)} className={buttonClass}
-          onClick={() => void run(() => onSync(locale, current), "ตรวจและอัปเดตคำแปลของภาษานี้แล้ว")}>อัปเดตภาษานี้จากต้นฉบับที่บันทึกแล้ว</button>
-        <span className="text-xs">
-          {current.published ? "เผยแพร่แล้ว" : Object.values(current.fields).some(value => value.trim()) ? "ยังไม่แสดงบนหน้าสาธารณะ · กดเผยแพร่คำแปล" : "ยังไม่มีคำแปล"}
-          {stale ? " · ต้นฉบับมีการเปลี่ยนแปลง" : ""}
-          {reviewFields ? " · รอตรวจ " + reviewFields + " ช่อง" : ""}
-          {draft ? " · ยังไม่ได้บันทึก" : ""}
-        </span>
-      </div>
       {TRANSLATABLE_EVENT_FIELDS.filter(field =>
         ["event_name", "event_description", "event_public_summary"].includes(field) ||
         source[field]?.trim() || fields[field] || current.suggestions?.[field] !== undefined,
@@ -167,14 +190,7 @@ export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSa
           </div>
         </div>}
       </div>)}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={locked || !canWrite || !draft} className={buttonClass} onClick={() => saveDraft(current.published)}>บันทึกคำแปล</button>
-        {!current.published && <button type="button" disabled={locked || !canWrite || !Object.values(fields).some(value => value.trim()) || !!reviewFields}
-          className={buttonClass} onClick={() => saveDraft(true)}>เผยแพร่คำแปล</button>}
-        {hasSavedDraftChanges && <button type="button" disabled={locked || Boolean(draft) || !!reviewFields} className={buttonClass}
-          onClick={() => persist({ ...current, publishedFields: { ...current.fields } }, "เผยแพร่ฉบับร่างที่บันทึกไว้แล้ว")}>
-          เผยแพร่ฉบับร่างที่บันทึกไว้
-        </button>}
+      {(draft || current.published) && <div className="flex flex-wrap gap-2">
         {draft && <button type="button" disabled={locked} className={buttonClass} onClick={() => updateDrafts(previous => {
           const updated = { ...previous };
           delete updated[locale];
@@ -182,8 +198,7 @@ export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSa
         })}>ยกเลิกการแก้ไข</button>}
         {current.published && <button type="button" disabled={locked || Boolean(draft)} className={buttonClass}
           onClick={() => persist({ ...current, published: false, publishedFields: undefined }, "ยกเลิกเผยแพร่คำแปลแล้ว")}>ยกเลิกเผยแพร่</button>}
-      </div>
+      </div>}
     </>}
-    {(busy || message) && <p role="status" className="text-xs text-slate-600">{busy ? "กำลังประมวลผล…" : message}</p>}
   </section>;
 }
