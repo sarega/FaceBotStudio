@@ -531,6 +531,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
   const [offset, setOffset] = useState(0);
   const [uploadedBooking, setUploadedBooking] = useState("");
   const [reference, setReference] = useState("");
+  const [focusedReference, setFocusedReference] = useState("");
   const [referenceDraft, setReferenceDraft] = useState("");
   const [next, setNext] = useState<number | null>(null);
   const [sort, setSort] = useState<"asc" | "desc">("desc");
@@ -555,7 +556,8 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
     if(focusBookingReference === undefined)return;
     setOpen(true);
     setReference(focusBookingReference);
-    setReferenceDraft(focusBookingReference);
+    setFocusedReference(focusBookingReference);
+    setReferenceDraft("");
     setOffset(0);
     setToolsOpen(false);
     setEditingBooking(focusBookingEditor ? focusBookingReference : "");
@@ -606,20 +608,23 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
   const warningCount=localSummary?.warnings??Number(summary?.warning_bookings??0);
 
   function showFullQueue() {
-    setUploadedBooking("");
     setRows(undefined);
     setReference("");
+    setFocusedReference("");
     setReferenceDraft("");
     setOffset(0);
+    setEditingBooking("");
+    setEditRequest(undefined);
     onFocusConsumed();
     setRefresh((value) => value + 1);
   }
 
   function refreshAfterUpdate(bookingReference: string) {
-    setReference(bookingReference);
-    setReferenceDraft(bookingReference);
-    setOffset(0);
-    setRefresh((value) => value + 1);
+    if (focusedReference === bookingReference) {
+      showFullQueue();
+    } else {
+      setRefresh((value) => value + 1);
+    }
     window.dispatchEvent(new Event("meetrix:paid-booking-updated"));
   }
 
@@ -692,13 +697,14 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
               `${pendingCount} bookings to review · ${Number(summary.awaiting_payment_attendees)} attendees awaiting payment`)
           : t("ตรวจสลิปและยืนยันการชำระเงิน", "Review slips and confirm payments")} open={open} onToggle={()=>setOpen(!open)}
         indicators={<>{pendingCount>0&&<span className="registration-slip-state" data-slip-tone="pending"><FileClock size={15}/>{pendingCount} {t("รอตรวจ","to review")}</span>}{warningCount>0&&<span className="registration-payment-flag"><Flag size={14} fill="currentColor"/>{warningCount} {t("มีปัญหา","flagged")}</span>}{summaryUnavailable&&<span className="text-xs text-rose-700">{t("ข้อมูลอาจไม่ล่าสุด","Refresh unavailable")}</span>}</>}
-        actions={<button type="button" className={toolbarControl} onClick={() => setRefresh(value => value + 1)}>{t("โหลดใหม่", "Refresh")}</button>} />
+        actions={<button type="button" className={toolbarControl} onClick={showFullQueue}>{t("โหลดคิวทั้งหมดใหม่", "Refresh full queue")}</button>} />
       {open && <div className="registration-section-content space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <form className={`flex min-w-0 items-center gap-1.5 ${reference ? "flex-[1_1_18rem] sm:max-w-lg" : "flex-[1_1_8rem] sm:max-w-xs"}`} onSubmit={(event) => {
             event.preventDefault();
             setRows(undefined);
             setReference(referenceDraft.trim().toLowerCase());
+            setFocusedReference("");
             setOffset(0);
             setRefresh((value) => value + 1);
           }}>
@@ -726,6 +732,9 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
             <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {t("เครื่องมือ", "Tools")}
           </button>
         </div>
+        {reference && <p className="break-all text-xs text-slate-600">
+          {t("กำลังดูเฉพาะใบจอง", "Showing only booking")} {reference}
+        </p>}
         <div id={toolsId} hidden={!toolsOpen} className="space-y-2 rounded-lg border border-slate-200 bg-white p-2">
           <div className="flex flex-wrap gap-1">
             {([

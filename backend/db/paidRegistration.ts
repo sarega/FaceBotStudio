@@ -1792,8 +1792,10 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
         (action==="reinstate" && previous!=="expired")) throw new PaidBookingError("state_conflict");
     const [settings]=yield query("SELECT capacity,cutoff_ms FROM paid_event_settings WHERE event_id=?",eventId);
     if (!settings) throw new PaidBookingError("registration_unavailable");
-    due=Math.min(now+holdMinutes!*60000,settings.cutoff_ms==null?Infinity:Number(settings.cutoff_ms));
-    if (!Number.isSafeInteger(due) || due<=now) throw new PaidBookingError("hold_expired");
+    const startsAt = action === "extend" ? due : now;
+    due = Math.min(startsAt + holdMinutes! * 60_000, settings.cutoff_ms == null ? Infinity : Number(settings.cutoff_ms));
+    if (!Number.isSafeInteger(due) || due <= now) throw new PaidBookingError("hold_expired");
+    if (action === "extend" && due <= startsAt) throw new PaidBookingError("hold_cutoff_reached");
     if (action==="reinstate") {
       yield* assertUniquePaidAttendeeNames(eventId, now, bookingId);
       const requested=yield query("SELECT category_id,COUNT(*) AS units FROM paid_attendees WHERE booking_id=? AND cancelled_ms IS NULL GROUP BY category_id",bookingId);
