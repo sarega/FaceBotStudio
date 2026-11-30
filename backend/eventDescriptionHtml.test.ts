@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { transform } from "esbuild";
+import { fileURLToPath } from "node:url";
+import { build, transform } from "esbuild";
 import puppeteer from "puppeteer";
 import { sanitizeEventDescriptionHtml } from "./eventDescriptionHtml";
 
@@ -50,5 +51,20 @@ test("browser and server sanitizers preserve editor layout on desktop and mobile
     }
     const unsafe = await page.evaluate(() => (window as any).descriptionHtml.renderEventDescriptionHtml('<header onclick="alert(1)" style="background:url(javascript:alert(1));position:fixed"><script>alert(1)</script>Safe</header>'));
     assert.doesNotMatch(unsafe, /onclick|<script|javascript:|position:/i);
+
+    const { outputFiles } = await build({
+      entryPoints: [fileURLToPath(new URL("../src/lib/eventTranslationSync.ts", import.meta.url))],
+      bundle: true, format: "iife", globalName: "translationSync", write: false,
+    });
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const translated = await page.evaluate(async () => {
+      const { syncEventTranslation, initialEventTranslation } = (window as any).translationSync;
+      return syncEventTranslation({
+        source: { event_description: '<p style="text-align:center">ไปที่ <a href="/schedule">กำหนดการ</a></p>' },
+        previousSource: {}, sourceLanguage: "th", previousLanguage: "", current: initialEventTranslation,
+        translate: async () => ({ event_description_0: '<p>See <a href="/wrong">the schedule</a></p>' }),
+      });
+    });
+    assert.equal(translated.fields.event_description, '<p style="text-align:center">See <a href="/schedule">the schedule</a></p>');
   } finally { await browser.close(); }
 });

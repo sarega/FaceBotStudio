@@ -6,7 +6,7 @@ import {
   TRANSLATABLE_EVENT_FIELDS, extractEventContent, parseEventLocalizations, normalizeLocale, eventContentFingerprint,
   type EventTranslation, type EventTranslationDrafts, type EventTranslationField,
 } from "../../../lib/eventLocalization";
-import { initialEventTranslation, resolveEventTranslationSuggestion, saveManualTranslation } from "../../../lib/eventTranslationSync";
+import { eventTranslationTargets, initialEventTranslation, resolveEventTranslationSuggestion, saveManualTranslation } from "../../../lib/eventTranslationSync";
 
 const languages = [["th", "ไทย"], ["en", "English"], ["zh", "中文"], ["ja", "日本語"], ["fr", "Français"]];
 const labels: Record<EventTranslationField, string> = {
@@ -35,6 +35,7 @@ export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSa
   const [message, setMessage] = useState("");
   const primary = normalizeLocale(settings.event_content_language);
   const translations = parseEventLocalizations(settings.event_translations_json);
+  const activeTargets = eventTranslationTargets(primary, translations);
   const locale = target === "original" || target === primary ? "" : target;
   const current = translations[locale] ?? initialEventTranslation;
   const draft = drafts[locale];
@@ -114,20 +115,21 @@ export function EventLocalizationPanel({ settings, onChange, onUploadImage, onSa
         </select>
       </label>
     </div>
-    {primary && <fieldset disabled={locked || !canWrite} className="flex flex-wrap gap-x-3 gap-y-2 rounded-lg border px-3 pb-2">
+    {primary && <fieldset disabled={locked} className="flex flex-wrap gap-x-3 gap-y-2 rounded-lg border px-3 pb-2">
       <legend className="px-1 text-xs">ภาษาที่รวมในปุ่มอัปเดตทุกภาษา</legend>
       {options.filter(([id]) => id !== primary).map(([id, name]) => {
         const record = translations[id];
         return <label className="flex items-center gap-1.5 text-sm" key={id}>
-          <input type="checkbox" checked={!!record && record.autoUpdate !== false} onChange={event => {
+          <input type="checkbox" checked={activeTargets.some(([locale]) => locale === id)} onChange={event => {
             const next = { ...(record ?? initialEventTranslation), autoUpdate: event.target.checked };
-            void run(() => onSave({ [id]: next }), "บันทึกภาษาที่เลือกแล้ว");
+            const defaults = Object.fromEntries(activeTargets.filter(([locale]) => !translations[locale]));
+            void run(() => onSave({ ...defaults, [id]: next }), "บันทึกภาษาที่เลือกแล้ว");
           }} />
           {name}
         </label>;
       })}
     </fieldset>}
-    {primary && !canWrite && <p className="text-xs text-slate-600">บันทึก Event Setup เพื่อใช้ภาษาต้นฉบับที่เลือกก่อน</p>}
+    {locale && primary && !canWrite && <p className="text-xs text-slate-600">กดบันทึกและอัปเดตทุกภาษาเพื่อเริ่มสร้างคำแปลจากต้นฉบับ</p>}
     {!locale && <div className="space-y-3">
       <label className="block text-xs">Event Title<input className={inputClass} value={settings.event_name} onChange={event => onChange({ event_name: event.target.value })} /></label>
       <label className="block text-xs">Summary<textarea className={inputClass} value={settings.event_public_summary} onChange={event => onChange({ event_public_summary: event.target.value })} /></label>

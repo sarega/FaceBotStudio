@@ -13,7 +13,7 @@ import { startWorkspacePolling, createRefreshGate } from "./lib/workspacePolling
 import { FloatingAdminAgent, type AdminAgentWindowMode } from "./features/agent/components/FloatingAdminAgent";
 import { parseEventSchedule } from "./lib/eventSchedule";
 import { eventContentFingerprint, eventTextFingerprint, extractEventContent, normalizeLocale, parseEventLocalizations, type EventTranslation, type EventTranslationDrafts, displayEventLanguage } from "./lib/eventLocalization";
-import { syncEventTranslation } from "./lib/eventTranslationSync";
+import { eventTranslationTargets, initialEventTranslation, syncEventTranslation } from "./lib/eventTranslationSync";
 import { EventChannelAssignments } from "./features/event/components/EventChannelAssignments";
 import { EVENT_FILTERS, eventMatchesFilter, type EventFilter } from "./lib/eventFilters";
 const PaidCarpoolPanel = lazy(() => import("./features/registrations/components/PaidCarpoolPanel").then(({ PaidCarpoolPanel }) => ({ default: PaidCarpoolPanel })));
@@ -5768,11 +5768,11 @@ export default function App() {
 
   const saveEventTranslationChanges = async (
     updates: Record<string, EventTranslation>,
-    expectedSettings = savedSettings,
+    expectedSettings: Pick<Settings, "event_translations_json"> = savedSettings,
     source?: Partial<Settings>,
     eventId = selectedEventId,
   ) => {
-    const expected = expectedSettings.event_translations_json;
+    const expected = expectedSettings.event_translations_json || "";
     const translations = JSON.stringify({ ...parseEventLocalizations(expected), ...updates });
     const response = await apiFetch("/api/events/" + encodeURIComponent(eventId) + "/translations", {
       method: "PUT",
@@ -5826,13 +5826,17 @@ export default function App() {
 
   const syncSavedEventTranslations = async (source: Partial<Settings>, previous: Settings, eventId: string) => {
     const primary = normalizeLocale(source.event_content_language);
-    const targets = Object.entries(parseEventLocalizations(previous.event_translations_json))
-      .filter(([locale, record]) => locale !== primary && record.autoUpdate !== false);
-    if (!primary || !targets.length || selectedEventIdRef.current !== eventId) return;
+    const expected = { event_translations_json: source.event_translations_json || "" };
+    const targets = eventTranslationTargets(primary, parseEventLocalizations(expected.event_translations_json));
+    if (selectedEventIdRef.current !== eventId) return;
     const fingerprint = eventContentFingerprint(source);
     const pending = targets.filter(([, record]) => !record.sourceBlocks ||
       record.sourceFingerprint !== fingerprint || record.sourceLanguage !== primary);
     const report = (text: string) => setEventTranslationStatus({ eventId, text });
+    if (!targets.length) {
+      report(primary ? "บันทึกต้นฉบับแล้ว · ยังไม่ได้เลือกภาษาที่จะอัปเดต" : "บันทึกต้นฉบับแล้ว · กรุณาเลือกภาษาต้นฉบับ");
+      return;
+    }
     if (!pending.length) {
       const review = targets.filter(([, record]) => Object.keys(record.suggestions ?? {}).length).map(([locale]) => locale);
       report(review.length ? "ตรวจคำแปลที่เสนอในภาษา " + review.join(", ") : "คำแปลทุกภาษาเป็นปัจจุบัน");
@@ -5846,9 +5850,12 @@ export default function App() {
       const failed: string[] = [];
       results.forEach((result, index) => {
         if (result.status === "fulfilled") updates[result.value[0]] = result.value[1];
-        else failed.push(pending[index][0]);
+        else {
+          const locale = pending[index][0];
+          failed.push(displayEventLanguage(locale) + " (" + (result.reason instanceof Error ? result.reason.message : "สร้างคำแปลไม่สำเร็จ") + ")");
+        }
       });
-      if (Object.keys(updates).length) await saveEventTranslationChanges(updates, previous, source, eventId);
+      if (Object.keys(updates).length) await saveEventTranslationChanges(updates, expected, source, eventId);
       const review = targets.filter(([locale, record]) =>
         Object.keys((updates[locale] ?? record).suggestions ?? {}).length).map(([locale]) => locale);
       report([
@@ -9879,12 +9886,23 @@ export default function App() {
               getRegistrationAvailabilityLabel={getRegistrationAvailabilityLabel}
               eventSetupDirty={eventSetupDirty}
               saveEventDetails={saveEventDetails}
-              saveEventLocalization={saveEventTranslationChanges}
-              syncEventLocalization={async (locale, current) => {
+              saveEventLocalization={async updates => {
+                setSaving(true);
+                try { await saveEventTranslationChanges(updates); }
+                finally { setSaving(false); }
+              }}
+              syncEventLocalization={async locale => {
                 const eventId = selectedEventId;
-                const source = await readSavedEventTranslationSource(eventId);
-                const next = await generateUpdatedEventTranslation(locale, current, source, savedSettings, eventId);
-                await saveEventTranslationChanges({ [locale]: next }, savedSettings, source, eventId);
+                setUpdatingEventTranslations(true);
+                try {
+                  const source = await readSavedEventTranslationSource(eventId);
+                  const expected = { event_translations_json: source.event_translations_json || "" };
+                  const current = parseEventLocalizations(expected.event_translations_json)[locale] ?? initialEventTranslation;
+                  const next = await generateUpdatedEventTranslation(locale, current, source, savedSettings, eventId);
+                  await saveEventTranslationChanges({ [locale]: next }, expected, source, eventId);
+                } finally {
+                  setUpdatingEventTranslations(false);
+                }
               }}
               savedEventContentLanguage={savedSettings.event_content_language}
               translationDrafts={eventTranslationDrafts[selectedEventId] ?? {}}
