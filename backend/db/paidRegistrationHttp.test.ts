@@ -1559,6 +1559,22 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal(assistedUpload.status, 202, await assistedUpload.clone().text());
     const assistedReceipt = await assistedUpload.json();
     assert.equal(assistedReceipt.status, "verification_pending");
+    const assistedQueueUrl = externalPrefix + "/review-queue?reference=" + assisted.reference;
+    let scan: Record<string, unknown> | undefined;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const queue = await fetch(assistedQueueUrl, { headers: staffHeaders });
+      scan = (await queue.json()).reviews[0]?.proofs[0]?.scan;
+      if (scan?.status === "done") break;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    assert.deepEqual(scan, {
+      status: "done", amountMinor: 50000, transferMs: Date.parse("2025-11-21T13:45:12+07:00"), payerName: "สมใจ ทดสอบ",
+    });
+    const reopened = await fetch(`${assistedPath}/proofs/${assistedReceipt.attempt_id}/auto-analysis`, {
+      method: "POST", headers: staffCreateHeaders,
+    });
+    assert.equal(reopened.status, 200);
+    assert.deepEqual(await reopened.json(), scan);
     const couponAfterSlip = await fetch(assistedPath + "/manage", {
       method: "POST", headers: { ...staffCreateHeaders, "Idempotency-Key": "staff-coupon-after-slip" },
       body: JSON.stringify({ action: "apply_coupon", coupon_code: "STAFF20", version: assistedReceipt.version, reason: "Already submitted" }),
@@ -1567,7 +1583,7 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal((await couponAfterSlip.json()).error, "state_conflict");
     assert.equal((await cancelOwned(assisted.id)).status, 409);
     assert.deepEqual((await paymentActions()).bookings, []);
-    const assistedQueue = await fetch(externalPrefix + "/review-queue?reference=" + assisted.reference, { headers: staffHeaders });
+    const assistedQueue = await fetch(assistedQueueUrl, { headers: staffHeaders });
     const [assistedReview] = (await assistedQueue.json()).reviews;
     assert.equal(assistedReview.claimed_minor, null);
     assert.equal(assistedReview.claimed_transfer_ms, null);

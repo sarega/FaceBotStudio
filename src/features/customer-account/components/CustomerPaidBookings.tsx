@@ -484,7 +484,7 @@ export function CustomerPaidBookings({ locale = "th", overview = false, tickets 
               <div ref={slipAnchorRef} className="scroll-mt-24"><Step n={3} title={t("อัปโหลดสลิปหลังโอน", "Upload slip")} emphasis>
                 <BookingAttendees upload names={detail.attendees.map(a=>[a.first_name,a.last_name].filter(Boolean).join(" ").trim())} locale={locale} reference={booking.reference} amount={detail.total_due_minor}/>
                 <PaidProofForm locale={locale} key={booking.id} path={"/api/customer/paid-bookings/" + encodeURIComponent(booking.event_id) + "/" + encodeURIComponent(booking.id)}
-                  paymentMode={detail.payment_mode} submitRequest={customerApi} version={detail.version} totalMinor={booking.total_due_minor} onSubmitted={() => {
+                  paymentMode={detail.payment_mode} submitRequest={customerApi} version={detail.version} onSubmitted={() => {
                     const updated = { ...booking, status: "verification_pending", payment_status: "proof_submitted" };
                     setDetail(undefined);setSelected(updated);
                     setPage((current) => current && { ...current, bookings: current.bookings.map((row) => row.id === booking.id ? updated : row) });
@@ -517,7 +517,6 @@ export function CustomerPaidBookings({ locale = "th", overview = false, tickets 
                   <BookingAttendees upload names={detail.attendees.map(a=>[a.first_name,a.last_name].filter(Boolean).join(" ").trim())} locale={locale} reference={booking.reference} amount={detail.balance_due_minor||detail.total_due_minor}/>
                   <PaidProofForm locale={locale} key={detail.version} path={`/api/customer/paid-bookings/${encodeURIComponent(booking.event_id)}/${encodeURIComponent(booking.id)}`}
                     paymentMode={detail.payment_mode} submitRequest={customerApi} version={detail.version}
-                    totalMinor={detail.balance_due_minor || detail.total_due_minor}
                     onSubmitted={() => { setSelected({ ...booking }); onPaymentChanged?.(); }} />
                 </div>
               </details>

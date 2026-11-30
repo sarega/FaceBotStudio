@@ -1,3 +1,4 @@
+import { claimPaidSlipScan, finishPaidSlipScan, pendingPaidSlipScansSql, PAID_SLIP_SCAN_LEASE_MS, type PaidSlipScan, type PaidSlipScanTarget } from "./paidRegistration";
 import { eventModelAssignmentsSql, mapLlmUsageModelSummaryRow, mapLlmUsageTotalsRow } from "./readModels";
 import type { PaidCarpoolUpdate } from "../carpoolPlan";
 import { listCoupons, upsertCoupon, deleteCoupon, applyCoupon, type CouponInput } from "./paidCoupons";
@@ -1471,7 +1472,7 @@ export class SqliteAppDatabase implements AppDatabase {
     await this.deleteExpiredCustomerAccountTokens();
 
     this.db.transaction(() => {
-      for (const name of ["040_paid_registration_core.sql", "042_paid_payment_evidence.sql", "043_paid_admission.sql", "044_paid_receiver_snapshot.sql", "045_paid_messenger_identity.sql", "046_paid_messenger_drafts.sql", "047_paid_messenger_booking_origin.sql", "048_paid_seminar_forms.sql", "049_paid_refunds.sql", "069_paid_surplus_settlements.sql", "050_paid_external_payment.sql", "051_paid_payment_display.sql"]) {
+      for (const name of ["040_paid_registration_core.sql", "042_paid_payment_evidence.sql", "043_paid_admission.sql", "044_paid_receiver_snapshot.sql", "045_paid_messenger_identity.sql", "046_paid_messenger_drafts.sql", "047_paid_messenger_booking_origin.sql", "048_paid_seminar_forms.sql", "049_paid_refunds.sql", "069_paid_surplus_settlements.sql", "070_paid_slip_auto_scan.sql", "050_paid_external_payment.sql", "051_paid_payment_display.sql"]) {
         if (name === "050_paid_external_payment.sql" && (this.db.pragma("table_info(paid_event_settings)") as { name: string }[]).some((column) => column.name === "payment_mode")) continue;
         const migration = readFileSync(new URL(`./migrations/${name}`, import.meta.url), "utf8");
         this.db.exec(name === "042_paid_payment_evidence.sql"
@@ -1808,6 +1809,19 @@ export class SqliteAppDatabase implements AppDatabase {
       if (input.staff && input.staff.organizationId !== ownerId) throw new PaidBookingError("event_not_found");
       return submitPaidProof(input);
     });
+  }
+
+  async claimPaidSlipScan(target: PaidSlipScanTarget, retry = false, organizationId?: string) {
+    return this.runPaidCommand(target.eventId, ownerId =>
+      organizationId && ownerId !== organizationId ? (function* () { return undefined; })() : claimPaidSlipScan(target, retry));
+  }
+
+  async finishPaidSlipScan(target: PaidSlipScanTarget, token: string, result: Omit<PaidSlipScan, "status"> | null) {
+    return this.runPaidCommand(target.eventId, () => finishPaidSlipScan(target, token, result));
+  }
+
+  async listPendingPaidSlipScans(): Promise<PaidSlipScanTarget[]> {
+    return this.db.prepare(pendingPaidSlipScansSql).all(Date.now() - PAID_SLIP_SCAN_LEASE_MS) as PaidSlipScanTarget[];
   }
 
   async purgeExpiredPaidProofImages(cutoffMs: number, limit: number): Promise<number> {

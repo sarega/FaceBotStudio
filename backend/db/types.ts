@@ -1,3 +1,4 @@
+import type { PaidSlipScan, PaidSlipScanTarget } from "./paidRegistration";
 import type { PaidCarpoolPlan, PaidCarpoolUpdate } from "../carpoolPlan";
 import type { UserRole } from "../../src/lib/staffRoles";
 export type { UserRole } from "../../src/lib/staffRoles";
@@ -1126,6 +1127,10 @@ export interface AppDatabase {
   reviewPaidProof(input: PaidReviewInput): Promise<PaidReviewReceipt>;
   readPaidProof(eventId: string, bookingId: string, attemptId: string, organizationId: string): Promise<{ mime: string; content: Buffer } | undefined>;
   submitPaidProof(input: PaidProofInput): Promise<PaidProofReceipt>;
+  claimPaidSlipScan(target: PaidSlipScanTarget, retry?: boolean, organizationId?: string): Promise<{ scan: PaidSlipScan; token?: string } | undefined>;
+  finishPaidSlipScan(target: PaidSlipScanTarget, token: string, result: Omit<PaidSlipScan, "status"> | null): Promise<PaidSlipScan | undefined>;
+  listPendingPaidSlipScans(): Promise<PaidSlipScanTarget[]>;
+
   purgeExpiredPaidProofImages(cutoffMs: number, limit: number): Promise<number>;
   expirePaidBookings(eventId: string): Promise<number>;
   getPaidPaymentDisplay(eventId: string): Promise<{ bank_name: string; account_name: string; account_number: string; qr_png_base64: string }>;

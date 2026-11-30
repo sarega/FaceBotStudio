@@ -1,3 +1,4 @@
+import { claimPaidSlipScan, finishPaidSlipScan, pendingPaidSlipScansSql, PAID_SLIP_SCAN_LEASE_MS, type PaidSlipScan, type PaidSlipScanTarget } from "./paidRegistration";
 import { eventModelAssignmentsSql, mapLlmUsageModelSummaryRow, mapLlmUsageTotalsRow } from "./readModels";
 import type { PaidCarpoolUpdate } from "../carpoolPlan";
 import { listCoupons, upsertCoupon, deleteCoupon, applyCoupon, type CouponInput } from "./paidCoupons";
@@ -913,6 +914,20 @@ export class PostgresAppDatabase implements AppDatabase {
       if (input.staff && input.staff.organizationId !== ownerId) throw new PaidBookingError("event_not_found");
       return submitPaidProof(input);
     });
+  }
+
+  async claimPaidSlipScan(target: PaidSlipScanTarget, retry = false, organizationId?: string) {
+    return this.runPaidCommand(target.eventId, ownerId =>
+      organizationId && ownerId !== organizationId ? (function* () { return undefined; })() : claimPaidSlipScan(target, retry));
+  }
+
+  async finishPaidSlipScan(target: PaidSlipScanTarget, token: string, result: Omit<PaidSlipScan, "status"> | null) {
+    return this.runPaidCommand(target.eventId, () => finishPaidSlipScan(target, token, result));
+  }
+
+  async listPendingPaidSlipScans(): Promise<PaidSlipScanTarget[]> {
+    const { rows } = await this.pool.query<PaidSlipScanTarget>(pendingPaidSlipScansSql.replace("?", "$1"), [Date.now() - PAID_SLIP_SCAN_LEASE_MS]);
+    return rows;
   }
 
   async purgeExpiredPaidProofImages(cutoffMs: number, limit: number): Promise<number> {

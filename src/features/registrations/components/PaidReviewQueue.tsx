@@ -1,4 +1,5 @@
 import { startWorkspacePolling } from "../../../lib/workspacePolling";
+import type { PaidSlipScan } from "../../../../backend/db/paidRegistration";
 import { thaiTransferTime,thaiTransferInput } from "../../../../backend/paidSlipFields";
 import { AttendeePhoneEditor } from "../../../components/AttendeePhoneEditor";
 import { PaidTransferReportExport } from "../../reports/components/PaidTransferReportExport";
@@ -36,7 +37,7 @@ type Review = {
   cash_confirmed: boolean;
   amount_mismatch?:boolean; payment_warning?:boolean;
   previous_proofs: { attempt_id: string; status: string; observed_minor: number | null; claimed_minor: number | null; supporting?: boolean; observed_transfer_ms?:number|null; claimed_transfer_ms?:number|null }[];
-  proofs: { attempt_id: string; proof_id: string; claimed_minor: number | null; matching_proofs: number; claimed_transfer_ms?:number|null }[];
+  proofs: { attempt_id: string; proof_id: string; claimed_minor: number | null; matching_proofs: number; claimed_transfer_ms?:number|null; scan?: PaidSlipScan | null }[];
   claimed_transfer_ms: number | null;
   claimed_reference: string | null;
   claimed_payer_name?: string | null;
@@ -48,6 +49,11 @@ type Review = {
   reason: string | null;
 };
 type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+function scannedSlipTotal(amounts: (number | null | undefined)[]) {
+  if (!amounts.length || !amounts.every(amount => amount != null)) return null;
+  return amounts.reduce((total, amount) => total + amount, 0);
+}
 
 const inputClass = "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
 const toolbarControl = "registration-admin-control";
@@ -263,8 +269,8 @@ function SlipDateReconciliation({prefix,apiFetch,language}:{prefix:string;apiFet
   </div>;
 }
 
-function ReviewForm({ review, path, apiFetch, onUpdated, language }: {
-  review: Review; path: string; apiFetch: ApiFetch; onUpdated: () => void; language: "th" | "en";
+function ReviewForm({ review, path, apiFetch, onUpdated, language, active }: {
+  review: Review; path: string; apiFetch: ApiFetch; onUpdated: () => void; active: boolean; language: "th" | "en";
 }) {
   const t = (th: string, en: string) => language === "th" ? th : en;
   const [busy, setBusy] = useState(false);
@@ -275,26 +281,73 @@ function ReviewForm({ review, path, apiFetch, onUpdated, language }: {
   const command = useRef<{ body: string; key: string } | undefined>(undefined);
   const [selectedAttempt, setSelectedAttempt] = useState(review.attempt_id);
   const hasDuplicates = review.proofs.some(proof => proof.matching_proofs > 0);
-  const [transferDates,setTransferDates]=useState<Record<string,string>>(()=>Object.fromEntries(review.proofs.map(p=>[p.attempt_id,p.claimed_transfer_ms?thaiTransferInput(Number(p.claimed_transfer_ms)):""])));
-  const [datesConfirmed,setDatesConfirmed]=useState(false);
-  const [scanning,setScanning]=useState(false);
-  const [scanMessage,setScanMessage]=useState("");
-  async function scanDates(){
-    setScanning(true);setDatesConfirmed(false);setScanMessage("");
-    try{for(const proof of review.proofs){const result=await scanStoredDate(apiFetch,path,proof.attempt_id);setTransferDates(old=>({...old,[proof.attempt_id]:result.transferAt||""}));}}
-    catch{setScanMessage(t("อ่านสลิปไม่สำเร็จ กรุณาตรวจภาพแล้วระบุวันที่","Could not scan. Check the image and enter the date."));}finally{setScanning(false);}
-  }
-  const allDates=review.proofs.every(p=>{const ms=thaiTransferTime(transferDates[p.attempt_id]||"");return Number.isFinite(ms)&&ms<=Date.now();});
-  const canApprove = !!review.attempt_id && review.proofs.length > 0 && !hasDuplicates&&allDates&&datesConfirmed&&!scanning;
+  const [manualDates, setManualDates] = useState<Record<string, string>>({});
+  const [datesConfirmed, setDatesConfirmed] = useState(false);
+  const [scans, setScans] = useState<Record<string, PaidSlipScan>>({});
+  const [retry, setRetry] = useState<{ id: string }>();
+  const fetchRef = useRef(apiFetch);
+  fetchRef.current = apiFetch;
+  const unresolved = review.proofs.filter(proof => !proof.scan || proof.scan.status === "running" || proof.scan.status === "queued")
+    .map(proof => proof.attempt_id).join(",");
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const ids = unresolved ? unresolved.split(",") : [];
+    if (retry && !ids.includes(retry.id)) ids.push(retry.id);
+    const failed: PaidSlipScan = { status: "failed", amountMinor: null, transferMs: null, payerName: null };
+    async function scan(id: string) {
+      const endpoint = path + "/proofs/" + encodeURIComponent(id) + "/auto-analysis";
+      try {
+        for (let attempt = 0; attempt < 25 && !controller.signal.aborted; attempt++) {
+          const response = await fetchRef.current(endpoint + (attempt === 0 && retry?.id === id ? "?retry=1" : ""), {
+            method: "POST", signal: controller.signal,
+          });
+          if (!response.ok) break;
+          const data = await response.json() as PaidSlipScan;
+          if (controller.signal.aborted) return;
+          setScans(current => ({ ...current, [id]: data }));
+          if (data.status === "done" || data.status === "failed") return;
+          await new Promise(resolve => setTimeout(resolve, 4000));
+        }
+      } catch {
+        // Keep manual review available if automatic scan or network access fails.
+      }
+      if (!controller.signal.aborted) setScans(current => ({ ...current, [id]: failed }));
+    }
+    for (const id of ids) void scan(id);
+    return () => controller.abort();
+  }, [active, unresolved, path, retry]);
+
+  const scanFor = (proof: Review["proofs"][number]) => {
+    if (proof.scan?.status === "done" && proof.scan.amountMinor != null && proof.scan.transferMs != null) return proof.scan;
+    return scans[proof.attempt_id] ?? proof.scan;
+  };
+  const transferDate = (proof: Review["proofs"][number]) => {
+    const scannedMs = scanFor(proof)?.transferMs;
+    return manualDates[proof.attempt_id] ?? (scannedMs ? thaiTransferInput(scannedMs)
+      : proof.claimed_transfer_ms ? thaiTransferInput(Number(proof.claimed_transfer_ms)) : "");
+  };
+  const scanning = review.proofs.some(proof => {
+    const scan = scanFor(proof);
+    return !scan || scan.status === "running" || scan.status === "queued";
+  });
+  const allDates = review.proofs.every(proof => {
+    const ms = thaiTransferTime(transferDate(proof));
+    return Number.isFinite(ms) && ms <= Date.now();
+  });
+  const canApprove = !!review.attempt_id && review.proofs.length > 0 && !hasDuplicates && allDates && datesConfirmed && !scanning;
+  const scannedTotal = scannedSlipTotal(review.proofs.map(proof => scanFor(proof)?.amountMinor));
   const reported = review.proofs.every(proof => proof.claimed_minor != null)
     ? review.proofs.reduce((total, proof) => total + (proof.claimed_minor ?? 0), 0) : null;
+  const money = new Intl.NumberFormat(language === "th" ? "th-TH" : "en-GB", { style: "currency", currency: "THB" });
 
   async function submit(decision:"approve"|"reject"|"flag") {
     if (busy || (decision === "approve" && !canApprove)) return;
     setError(null);
     const reason = decision === "approve" ? "Verified transfer against bank records"
       : rejectReason.trim() || (decision === "reject" ? "Proof rejected by organizer" : "Proof flagged for follow-up");
-    const body = JSON.stringify({ decision, attempt_id: decision === "approve" ? review.attempt_id : selectedAttempt, version: review.version, reason,...(decision==="approve"?{verified_transfer_dates:Object.fromEntries(review.proofs.map(p=>[p.attempt_id,thaiTransferTime(transferDates[p.attempt_id])])),confirm_early_transfer:true}: {}) });
+    const body = JSON.stringify({ decision, attempt_id: decision === "approve" ? review.attempt_id : selectedAttempt, version: review.version, reason,...(decision==="approve"?{verified_transfer_dates:Object.fromEntries(review.proofs.map(p=>[p.attempt_id,thaiTransferTime(transferDate(p))])),confirm_early_transfer:true}: {}) });
     if(command.current?.body!==body)command.current={body,key:crypto.randomUUID()};
     setBusy(true);
     try {
@@ -317,9 +370,14 @@ function ReviewForm({ review, path, apiFetch, onUpdated, language }: {
   }
 
   const supporting = review.booking_state === "confirmed" && review.balance_due_minor === 0;
+  const due = review.balance_due_minor || review.total_minor;
   return <div className="space-y-2 text-sm">
     {review.attempt_id && <div className="space-y-2">
-      {!supporting && reported != null && reported !== (review.balance_due_minor || review.total_minor) && <p className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
+      {!supporting && scannedTotal != null && <p role="status" className={scannedTotal === due
+        ? "rounded-lg bg-emerald-50 p-3 font-semibold text-emerald-900" : "rounded-lg bg-amber-50 p-3 font-semibold text-amber-900"}>
+        {t("ยอดจากสลิป", "Read from slips")} {money.format(scannedTotal / 100)} · {t("ยอดที่ต้องชำระ", "Amount due")} {money.format(due / 100)} · {scannedTotal === due ? t("ยอดตรง", "Match") : t("ยอดไม่ตรง", "Mismatch")}
+      </p>}
+      {!supporting && scannedTotal == null && reported != null && reported !== due && <p className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
         {t("ยอดที่แจ้งต่างจากยอดจอง กรุณาเทียบกับยอดในภาพสลิป", "The reported amount differs from the booking total. Check the slip image.")}
       </p>}
       {hasDuplicates && <p className="rounded-lg bg-rose-50 p-3 font-semibold text-rose-800">
@@ -330,10 +388,34 @@ function ReviewForm({ review, path, apiFetch, onUpdated, language }: {
       </p>
       <div className="space-y-2 rounded-lg border border-slate-200 p-2">
         <strong>{t("ยืนยันวันโอนจริงตามสลิป (เวลาไทย)","Verify actual transfer date (Thailand time)")}</strong>
-        <button type="button" className={toolbarControl} disabled={scanning||busy} onClick={()=>void scanDates()}>{scanning?t("กำลังอ่าน…","Reading…"):t("AI อ่านวันที่จากภาพสลิป","AI read slip dates")}</button>
-        {scanMessage&&<p role="alert">{scanMessage}</p>}
-        {review.proofs.map((p,i)=><label key={p.attempt_id} className="block">{t("สลิป","Slip")} {i+1}<input type="datetime-local" step="1" className={inputClass} value={transferDates[p.attempt_id]||""} onChange={e=>{setDatesConfirmed(false);setTransferDates(old=>({...old,[p.attempt_id]:e.target.value}));}}/></label>)}
-        {Object.values(transferDates).some(v=>thaiTransferTime(v)<review.booking_created_ms)&&<p className="font-semibold text-amber-700">{t("มีรายการโอนก่อนวันจอง โปรดตรวจสอบภาพและบัญชีธนาคาร","Transfer predates booking. Check slip and bank records.")}</p>}
+        {review.proofs.map((proof, index) => {
+          const scan = scanFor(proof);
+          const reading = !scan || scan.status === "queued" || scan.status === "running";
+          const incomplete = !reading && (scan.amountMinor == null || scan.transferMs == null);
+          return <div key={proof.attempt_id} className="space-y-1">
+            <label className="block">{t("สลิป", "Slip")} {index + 1}
+              <input type="datetime-local" step="1" className={inputClass} value={transferDate(proof)}
+                onChange={event => {
+                  setDatesConfirmed(false);
+                  setManualDates(current => ({ ...current, [proof.attempt_id]: event.target.value }));
+                }} />
+            </label>
+            {reading && <p role="status" className="text-xs text-slate-600">{t("กำลังอ่านยอดและเวลาโอนจากสลิป…", "Reading amount and transfer time from the slip…")}</p>}
+            {!reading && scan.amountMinor != null && <p className="text-xs">{t("ยอดที่อ่านได้", "Amount read")} {money.format(scan.amountMinor / 100)}</p>}
+            {!reading && scan.transferMs != null && <p className="text-xs text-slate-600">{t("เวลาในภาพสลิป", "Time on the slip")} {showDate(scan.transferMs)} {t("(เวลาไทย)", "(Thailand time)")}</p>}
+            {!reading && scan.payerName && <p className="text-xs text-slate-600">{t("ชื่อผู้โอนที่อ่านได้", "Payer name read")} {scan.payerName}</p>}
+            {incomplete && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800">
+              {t("อ่านข้อมูลได้ไม่ครบ ตรวจจากภาพหรือสแกนใหม่ได้", "Some fields could not be read. Check the image or retry.")}
+              <button type="button" disabled={busy || scanning} className={toolbarControl} onClick={() => {
+                setDatesConfirmed(false);
+                setScans(current => ({ ...current, [proof.attempt_id]: { ...scan, status: "running" } }));
+                setRetry({ id: proof.attempt_id });
+              }}>{t("สแกนใหม่", "Retry scan")}</button>
+            </div>}
+          </div>;
+        })}
+        {review.proofs.some(proof => thaiTransferTime(transferDate(proof)) < review.booking_created_ms) &&
+          <p className="font-semibold text-amber-700">{t("มีรายการโอนก่อนวันจอง โปรดตรวจสอบภาพและบัญชีธนาคาร","Transfer predates booking. Check slip and bank records.")}</p>}
         <label className="flex gap-2"><input type="checkbox" checked={datesConfirmed} disabled={!allDates||scanning} onChange={e=>setDatesConfirmed(e.target.checked)}/>{t("ตรวจสอบยอดและวันที่โอนจริงจากภาพและบัญชีแล้ว","I verified amounts and actual transfer dates against slip and bank records")}</label>
       </div>
       <div className="flex flex-wrap gap-1.5">
@@ -442,6 +524,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
   language: "th" | "en";
 }) {
   const [open, setOpen] = useState(false);
+  const [openReviewIds, setOpenReviewIds] = useState<Set<string>>(() => new Set());
   const [rows, setRows] = useState<Review[]>();
   const [loadedReference, setLoadedReference] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
@@ -682,9 +765,22 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
           const customerName = `${review.customer_first_name} ${review.customer_last_name}`.trim() || review.customer_email;
           const canUpload = review.booking_state === "awaiting_payment" ||
             review.booking_state === "verification_pending" || review.cash_confirmed || review.balance_due_minor > 0;
-          const hasFlag = review.payment_warning || review.attendees.some(attendee => attendee.price_flagged);
+          const scannedTotal = scannedSlipTotal(review.proofs.map(proof => proof.scan?.amountMinor));
+          const isSupporting = review.booking_state === "confirmed" && review.balance_due_minor === 0;
+          const scanMismatch = !isSupporting && scannedTotal != null && scannedTotal !== (review.balance_due_minor || review.total_minor);
+          const hasFlag = review.payment_warning || scanMismatch || review.attendees.some(attendee => attendee.price_flagged);
           const bookingStatus = getRosterStatus(review.booking_state);
-          return <details key={review.booking_id} open={reference ? true : undefined}
+          return <details key={review.booking_id} open={reference ? true : undefined} onToggle={event => {
+            if (event.target !== event.currentTarget) return;
+            const expanded = event.currentTarget.open;
+            setOpenReviewIds(current => {
+              if (current.has(review.booking_id) === expanded) return current;
+              const next = new Set(current);
+              if (expanded) next.add(review.booking_id);
+              else next.delete(review.booking_id);
+              return next;
+            });
+          }}
             className="paid-review-item group/review rounded-lg border border-slate-200" data-payment-warning={hasFlag?"true":undefined}>
             <summary className="grid min-h-10 cursor-pointer list-none grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-lg px-2.5 py-2 text-sm focus-visible:outline-2 focus-visible:outline-emerald-600 sm:gap-4 sm:px-3 [&::-webkit-details-marker]:hidden">
               <span className="flex min-w-0 items-start gap-1.5 font-semibold text-slate-900">
@@ -694,7 +790,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                   <span className="mt-0.5 block text-xs font-normal text-slate-500">{t(`${review.attendee_count} คน`, `${review.attendee_count} attendees`)} · {review.booking_reference}</span>
                 </span>
               </span>
-              <span className="flex flex-wrap items-center gap-1"><SlipStatus review={review} language={language}/>{hasFlag&&<span className="registration-payment-flag">{review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}</span>
+              <span className="flex flex-wrap items-center gap-1"><SlipStatus review={review} language={language}/>{hasFlag&&<span className="registration-payment-flag">{scanMismatch || review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}</span>
               <span className="whitespace-nowrap text-right font-semibold tabular-nums text-slate-900">{money.format(review.total_minor/100)}</span>
               <ChevronDown className="h-4 w-4 text-slate-500 group-open/review:rotate-180" aria-hidden="true" />
             </summary>
@@ -855,6 +951,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                   })}
                 </div>
                 {review.attempt_id && <ReviewForm key={review.version} review={review} path={path} apiFetch={apiFetch} language={language}
+                  active={reference === review.booking_reference || openReviewIds.has(review.booking_id)}
                   onUpdated={() => refreshAfterUpdate(review.booking_reference)} />}
                 {review.previous_proofs.length > 0 && <>
                   <p className="font-semibold">{t("สลิปก่อนหน้า", "Previous slips")}</p>
@@ -881,9 +978,9 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                       <UploadCloud className="h-4 w-4" aria-hidden="true" /> {review.attempt_id || review.previous_proofs.length ? t("แนบสลิปเพิ่มแทนลูกค้า", "Add another slip for customer") : t("อัปโหลดสลิปแทนลูกค้า", "Upload slip for customer")}
                     </summary>
                     <div className="mt-2 space-y-2">
-                      <p className="text-slate-600">{t("แนบภาพเพื่อส่งเข้าคิวรอตรวจ ยอดและเวลาโอนระบุภายหลังได้", "Attach the slip to send it for review. The amount and transfer time can be added later.")}</p>
-                      <PaidProofForm key={review.version} staff bookingReference={review.booking_reference} locale={language} path={path} version={review.version}
-                        paymentMode={review.payment_mode} totalMinor={review.booking_state === "confirmed" ? review.balance_due_minor || null : review.total_minor} onSubmitted={() => {
+                      <p className="text-slate-600">{t("แนบภาพเพื่อส่งเข้าคิวรอตรวจ ระบบจะอ่านยอดและเวลาโอนให้", "Attach the slip for automatic reading and review.")}</p>
+                      <PaidProofForm key={review.version} staff locale={language} path={path} version={review.version}
+                        paymentMode={review.payment_mode} onSubmitted={() => {
                           setUploadedBooking(review.booking_reference);
                           refreshAfterUpdate(review.booking_reference);
                         }}
