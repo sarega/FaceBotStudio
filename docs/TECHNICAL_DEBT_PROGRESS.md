@@ -9,7 +9,7 @@ Branch `perf/phase01-polling`. Baseline and verified remote main on 2026-11-30 (
 | 02 | Local acceptance checks passed | Shared OpenRouter gateway, model ownership, organization-scoped ledger and separate account/key limits. |
 | 04 | Local acceptance checks passed | Nine focused route modules, unchanged ordered route manifest, real PDF smoke. |
 | 05 | Local acceptance checks passed | Workspace and notification hooks, settings and session ownership, Chromium idle trace. |
-| 06 | Pending | Compare manifest and initial transfer, then verify dependency and asset usage. |
+| 06 | Local acceptance checks passed | Entry gzip down 44%, verified lazy routes, clean install, QR/PDF smoke and audit. |
 | 07 | Pending | Set up adapter parity and migration fixtures, then measure queries. |
 
 ## Phase 01 checkpoint — 2026-11-30
@@ -139,3 +139,24 @@ Base `8902fc0`. Frontend responsibility inventory and changes:
 The local Chrome run observed zero workspace API calls during the idle Settings window. The final offline suite passed 173 tests with three optional PostgreSQL skips. Lint, typecheck and build passed.
 
 Revert the Phase 05 checkpoint to restore prior frontend ownership. Phase 06 begins with manifest transfer and package usage measurements.
+
+## Phase 06 checkpoint — 2026-11-30
+
+Base `eff73d2`. Added lazy boundaries for public event and catalog, customer account and checkout, standalone check-in, paid operations, and optional editors. The common customer API and preview context now load separately from the account screen. ZXing's browser entry and decoder share an on-demand scanner chunk. The bottom-level routes share an App loading boundary. Staff workflow boundaries retain their existing localized loader.
+
+Build each revision with `npm ci` and `npm run build -- --manifest`. From this checkpoint, run `node scripts/bundleMetrics.mjs /path/to/dist` against each build. The script follows the entry chunk's static import graph and reports unique minified JS bytes and per-file gzip bytes. Target rows add a specified lazy screen's static graph. CSS, fonts, route data and sibling lazy panels are separate transfers.
+
+| JavaScript graph | Raw before → after | Gzip before → after |
+| --- | ---: | ---: |
+| Entry and static dependencies | 1,677,668 → 891,396 B | 454,543 → 254,768 B |
+| Entry plus Event Workspace screen | 1,784,171 → 998,176 B | 478,142 → 278,583 B |
+| Entry plus QR scanner | 1,704,496 → 1,306,650 B | 461,489 → 363,279 B |
+
+The entry gzip transfer fell about 44%. The largest chunk fell below Vite's existing 500 kB threshold. The scanner remains deferred and contributes about 108.5 kB gzip when activated. Direct Ticketing and reports retain their route boundaries.
+
+- Removed unused `@google/genai` after source and resolution review. Kept the direct `@zxing/library` version to satisfy the browser peer and encode/decode contract test. Kept Vite in runtime dependencies for the development server import and removed its duplicate declaration. Lockfile package entries changed from 791 to 718.
+- Preserved Public Uploads, the widget, policy URLs, images and font families/subsets. Thai PDF fonts and browser fonts use their existing sources. Source maps remain disabled by default.
+- Puppeteer uses one absolute project cache path and installs standard Chrome. Repository browser launches use standard headless Chrome, so the separate headless shell download was omitted. The old configuration duplicated roughly 531 MB of browser downloads under `node_modules/puppeteer` on this Mac. A fresh install now places no cache under the dependency. Physical camera access and Railway image size remain unmeasured.
+- Compatible audit updates include Express's proxy-address parser, body parser, Vite and sanitizer. The npm advisory report moved from 25 production dependency findings including one critical to 12 findings with zero critical. The remaining ten high findings are in the Puppeteer dependency chain and npm proposes a major Puppeteer upgrade. The remaining moderate findings come through Express and its qs range. No forced upgrade was applied.
+- Clean install, lint, typecheck and build passed. The offline suite passed 174 tests with three PostgreSQL skips, including Chromium navigation to lazy staff, public and customer routes and a QR encode/decode round trip. The optional isolated transfer and logistics PDF smoke passed.
+- Revert the Phase 06 checkpoint to roll back the lazy boundaries, dependency graph and browser installer configuration. If a fresh install is needed after the revert, use the old lockfile. Continue with Phase 07 adapter parity and query measurements.

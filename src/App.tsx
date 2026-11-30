@@ -1,3 +1,4 @@
+import { lazy, Suspense, useDeferredValue, useMemo, useState, useEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useWorkspaceDataLifecycle } from "./features/workspace/useWorkspaceDataLifecycle";
 import { useDesktopNotifications } from "./features/notifications/useDesktopNotifications";
 import { APP_TAB_LABELS, getDefaultTabForRole, readWorkspaceSession, writeWorkspaceSession, type AppTab, type EventWorkspaceView } from "./features/workspace/session";
@@ -14,7 +15,7 @@ import { eventContentFingerprint, eventTextFingerprint, extractEventContent, nor
 import { syncEventTranslation } from "./lib/eventTranslationSync";
 import { EventChannelAssignments } from "./features/event/components/EventChannelAssignments";
 import { EVENT_FILTERS, eventMatchesFilter, type EventFilter } from "./lib/eventFilters";
-import { PaidCarpoolPanel } from "./features/registrations/components/PaidCarpoolPanel";
+const PaidCarpoolPanel = lazy(() => import("./features/registrations/components/PaidCarpoolPanel").then(({ PaidCarpoolPanel }) => ({ default: PaidCarpoolPanel })));
 import { NotificationInbox, type InboxEntry, type NotificationFilter } from "./features/notifications/NotificationInbox";
 import type { AdminNotificationMutation } from "../backend/db/types";
 import {
@@ -24,11 +25,10 @@ import {
 import { Bell } from "lucide-react";
 import { AttendeeLanguageSelect } from "./components/AttendeeLanguageSelect";
 import { AttendeeThemeSelect, type ThemeMode } from "./components/AttendeeThemeSelect";
-import { PaidRegistrationSettings } from "./features/registrations/components/PaidRegistrationSettings";
-import { PaidCouponManager } from "./features/registrations/components/PaidCouponManager";
-import { PaidRoomingPanel } from "./features/registrations/components/PaidRoomingPanel";
-import { PaidReviewQueue } from "./features/registrations/components/PaidReviewQueue";
-import { lazy, Suspense, useDeferredValue, useMemo, useState, useEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+const PaidRegistrationSettings = lazy(() => import("./features/registrations/components/PaidRegistrationSettings").then(({ PaidRegistrationSettings }) => ({ default: PaidRegistrationSettings })));
+const PaidCouponManager = lazy(() => import("./features/registrations/components/PaidCouponManager").then(({ PaidCouponManager }) => ({ default: PaidCouponManager })));
+const PaidRoomingPanel = lazy(() => import("./features/registrations/components/PaidRoomingPanel").then(({ PaidRoomingPanel }) => ({ default: PaidRoomingPanel })));
+const PaidReviewQueue = lazy(() => import("./features/registrations/components/PaidReviewQueue").then(({ PaidReviewQueue }) => ({ default: PaidReviewQueue })));
 import { motion, AnimatePresence } from "motion/react";
 import type { BrowserQRCodeReader, IScannerControls } from "@zxing/browser";
 import QRCode from "qrcode";
@@ -83,15 +83,15 @@ import {
 import { getAdminAgentResponse, getChatResponse, type ChatPart } from "./services/gemini";
 import { AppOverlays } from "./components/overlays/AppOverlays";
 import { ChatBubble } from "./components/ChatBubble";
-import { EmailHtmlEditor } from "./components/EmailHtmlEditor";
-import { Ticket } from "./components/Ticket";
+const EmailHtmlEditor = lazy(() => import("./components/EmailHtmlEditor").then(({ EmailHtmlEditor }) => ({ default: EmailHtmlEditor })));
+const Ticket = lazy(() => import("./components/Ticket").then(({ Ticket }) => ({ default: Ticket })));
 import { AdminWorkspaceFrame } from "./components/layout/AdminWorkspaceFrame";
 import { AdminWorkspaceHeader } from "./components/layout/AdminWorkspaceHeader";
 import { AdminWorkspaceSidebar } from "./components/layout/AdminWorkspaceSidebar";
 import { RolePreviewControl } from "./components/layout/RolePreviewControl";
 import { isStaffPreviewRole, readRolePreview, ROLE_PREVIEW_EVENT_HEADER, ROLE_PREVIEW_HEADER, type PreviewRole } from "./lib/rolePreview";
 import { ALL_USER_ROLES, isEventAssignedRole } from "./lib/staffRoles";
-import { CustomerPreviewProvider } from "./features/customer-account/components/CustomerAccountScreen";
+import { CustomerPreviewProvider } from "./features/customer-account/customerApi";
 import { WorkspaceInsightsDock } from "./components/layout/WorkspaceInsightsDock";
 import {
   ActionButton,
@@ -117,11 +117,11 @@ import { LoadingScreen } from "./components/shared/LoadingScreen";
 import { AuthScreen } from "./features/auth/components/AuthScreen";
 const AgentConsoleScreen = lazy(() => import("./features/agent/components/AgentConsoleScreen").then(({ AgentConsoleScreen }) => ({ default: AgentConsoleScreen })));
 const AgentSetupScreen = lazy(() => import("./features/agent/components/AgentSetupScreen").then(({ AgentSetupScreen }) => ({ default: AgentSetupScreen })));
-import { CheckinAccessRoute } from "./features/checkin/components/CheckinAccessRoute";
+const CheckinAccessRoute = lazy(() => import("./features/checkin/components/CheckinAccessRoute").then(({ CheckinAccessRoute }) => ({ default: CheckinAccessRoute })));
 const CheckinScreen = lazy(() => import("./features/checkin/components/CheckinScreen").then(({ CheckinScreen }) => ({ default: CheckinScreen })));
-import { CustomerAppScreen } from "./features/customer-account/components/CustomerAppScreen";
-import { CustomerAccountScreen } from "./features/customer-account/components/CustomerAccountScreen";
-import { CustomerCheckoutScreen } from "./features/customer-account/components/CustomerCheckoutScreen";
+const CustomerAppScreen = lazy(() => import("./features/customer-account/components/CustomerAppScreen").then(({ CustomerAppScreen }) => ({ default: CustomerAppScreen })));
+const CustomerAccountScreen = lazy(() => import("./features/customer-account/components/CustomerAccountScreen").then(({ CustomerAccountScreen }) => ({ default: CustomerAccountScreen })));
+const CustomerCheckoutScreen = lazy(() => import("./features/customer-account/components/CustomerCheckoutScreen").then(({ CustomerCheckoutScreen }) => ({ default: CustomerCheckoutScreen })));
 const CustomerManagementScreen = lazy(() => import("./features/customer-management/components/CustomerManagementScreen").then(({ CustomerManagementScreen }) => ({ default: CustomerManagementScreen })));
 const ContextScreen = lazy(() => import("./features/context/components/ContextScreen").then(({ ContextScreen }) => ({ default: ContextScreen })));
 const DirectTicketingScreen = lazy(() => import("./features/direct-ticketing/components/DirectTicketingScreen").then(({ DirectTicketingScreen }) => ({ default: DirectTicketingScreen })));
@@ -132,8 +132,8 @@ const PublicInboxScreen = lazy(() => import("./features/inbox/components/PublicI
 const OutreachScreen = lazy(() => import("./features/outreach/components/OutreachScreen").then(({ OutreachScreen }) => ({ default: OutreachScreen })));
 const OrganizerScreen = lazy(() => import("./features/organizer/components/OrganizerScreen").then(({ OrganizerScreen }) => ({ default: OrganizerScreen })));
 const LogsScreen = lazy(() => import("./features/logs/components/LogsScreen").then(({ LogsScreen }) => ({ default: LogsScreen })));
-import { PublicEventPage as PublicEventPageScreen } from "./features/public-event/components/PublicEventPage";
-import { PublicEventCatalog } from "./features/public-event/components/PublicEventCatalog";
+const PublicEventPageScreen = lazy(() => import("./features/public-event/components/PublicEventPage").then(({ PublicEventPage }) => ({ default: PublicEventPage })));
+const PublicEventCatalog = lazy(() => import("./features/public-event/components/PublicEventCatalog").then(({ PublicEventCatalog }) => ({ default: PublicEventCatalog })));
 const RegistrationsScreen = lazy(() => import("./features/registrations/components/RegistrationsScreen").then(({ RegistrationsScreen }) => ({ default: RegistrationsScreen })));
 import type { RegistrationChatBatch, RegistrationSortDirection, RegistrationSortKey, RegistrationStatusFilter } from "./features/registrations/components/RegistrationsScreen";
 const ReportsScreen = lazy(() => import("./features/reports/components/ReportsScreen").then(({ ReportsScreen }) => ({ default: ReportsScreen })));

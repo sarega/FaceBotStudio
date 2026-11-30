@@ -53,7 +53,7 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
     cwd: dir,
     env: {
       PATH: process.env.PATH, NODE_ENV: "development", APP_RUNTIME: "web", DB_PATH: join(dir, "test.db"),
-      PUBLIC_UPLOADS_DIR: join(dir, "uploads"), PORT: String(port), APP_URL: origin, DISABLE_HMR: "true",
+      PUBLIC_UPLOADS_DIR: join(dir, "uploads"), CUSTOMER_APP_ENABLED: "1", PORT: String(port), APP_URL: origin, DISABLE_HMR: "true",
     },
     stdio: ["ignore", "ignore", "inherit"],
   });
@@ -111,7 +111,11 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
         return request.abort();
       });
       const pageErrors: string[] = [];
-      page.on("pageerror", error => pageErrors.push(String(error)));
+      page.on("pageerror", error => {
+        // The fixture disables Vite HMR and blocks its off-origin WebSocket.
+        const message = String(error);
+        if (!message.includes("WebSocket closed without opened.")) pageErrors.push(message);
+      });
       await page.setViewport({ width: 1440, height: 1000 });
       page.on("dialog", (dialog) => void dialog.accept());
       await page.setCookie({ name: "fbs_session", value: "test-owner", url: origin });
@@ -121,7 +125,9 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
         }));
       }, eventId);
       await page.goto(origin, { waitUntil: "networkidle0" });
-      await page.waitForSelector('select[aria-label="Event organizer"]');
+      await page.waitForSelector('select[aria-label="Event organizer"]', { timeout: 10000 }).catch(error => {
+        assert.fail(`Organizer settings did not render: ${pageErrors.join(", ") || error.message}`);
+      });
       const choices = await page.$eval('select[aria-label="Event organizer"]', (select) => Array.from((select as HTMLSelectElement).options, (option) => option.value));
       assert.ok(choices.includes(first.id));
       assert.ok(choices.includes(second.id));
@@ -153,15 +159,16 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
         const session = JSON.parse(sessionStorage.getItem("facebotstudio-workspace-session-v1") || "{}");
         return session.eventId === id;
       }, {}, browserEvent.id);
-      await page.waitForNetworkIdle();
-      const openWorkspaceSetup = await page.evaluate(() => {
+      await page.waitForFunction(() => {
         const menu = Array.from(document.querySelectorAll("button")).find(button =>
           button.getClientRects().length && [button.title, button.textContent?.trim()].some(label =>
             label?.startsWith("Workspace Setup") || label?.startsWith("ตั้งค่าพื้นที่ทำงาน")));
-        menu?.click();
-        return Boolean(menu);
+        if (!menu) return false;
+        menu.click();
+        return true;
+      }, { timeout: 10_000 }).catch(error => {
+        assert.fail(`Workspace Setup menu did not render: ${pageErrors.join(", ") || error.message}`);
       });
-      assert.ok(openWorkspaceSetup, "Workspace Setup menu is available");
       await page.waitForFunction(() => Array.from(document.querySelectorAll("button")).some(button =>
         [button.title, button.textContent?.trim()].some(label => label === "Settings Center" || label === "ศูนย์การตั้งค่า")));
       await page.evaluate(() => {
@@ -177,7 +184,6 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
       }, { timeout: 8000 }).catch(error => {
         assert.fail(`Settings did not render: ${pageErrors.join(", ") || error.message}`);
       });
-      await page.waitForNetworkIdle();
       const workspaceRequests: string[] = [];
       const workspacePaths = new Set([
         "/api/messages", "/api/registrations", "/api/registrations/chats", "/api/checkin-sessions",
@@ -189,6 +195,12 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
       });
       await delay(16_000);
       assert.deepEqual(workspaceRequests, [], "idle Settings must not poll another workspace");
+
+      await page.goto(origin + "/events", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => /^(Events|รายการอีเวนต์)$/.test(document.querySelector("h1")?.textContent?.trim() || ""), { timeout: 10000 });
+      await page.goto(origin + "/account/login", { waitUntil: "domcontentloaded" });
+      await page.waitForSelector('input[type="password"][autocomplete="current-password"]');
+      assert.deepEqual(pageErrors, [], "lazy staff, public and customer views render without uncaught errors");
     } finally { await browser.close(); }
   } finally {
     child.kill("SIGTERM");

@@ -5,7 +5,7 @@ import { paidSeminarFields, type EditableSeminarKey, type PaidSeminarKey, type P
 import { PaymentCountdown } from "../../../components/PaymentCountdown";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, UploadCloud } from "lucide-react";
-import { useCustomerApi } from "./CustomerAccountScreen";
+import { useCustomerApi } from "../customerApi";
 
 type Booking = {
   id: string;
