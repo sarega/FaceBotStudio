@@ -93,6 +93,7 @@ type RegistrationsScreenProps = {
   onRegistrationSortChange: (key: RegistrationSortKey) => void;
   registrationStatusFilter: RegistrationStatusFilter;
   onRegistrationStatusFilterChange: (filter: RegistrationStatusFilter) => void;
+  onResetRegistrationFilters: () => void;
   visibleRegistrations: RegistrationRecord[];
   selectedRegistrationId: string;
   onSelectRegistration: (registrationId: string) => void;
@@ -150,6 +151,7 @@ export function RegistrationsScreen({
   onRegistrationSortChange,
   registrationStatusFilter,
   onRegistrationStatusFilterChange,
+  onResetRegistrationFilters,
   visibleRegistrations,
   selectedRegistrationId,
   onSelectRegistration,
@@ -239,7 +241,7 @@ export function RegistrationsScreen({
     let mounted=true;
     const controller=new AbortController();
     apiFetch("/api/events/"+encodeURIComponent(selectedEventId)+"/paid-registration/attendees",
-      {signal:controller.signal}).then(async res=>{
+      {signal:controller.signal, cache:"no-store"}).then(async res=>{
       if (res.status === 403) {
         if (mounted) { setPaidPeople([]); setPaidSummary(null); setPaidError("access"); }
         return null;
@@ -401,6 +403,22 @@ export function RegistrationsScreen({
                 </button>
               )}
             </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                <span>{language === "th" ? "สถานะ" : "Status"}</span>
+                <select className="rounded-lg border border-slate-200 px-2 py-1.5" value={registrationStatusFilter}
+                  onChange={event => onRegistrationStatusFilterChange(event.target.value as RegistrationStatusFilter)}>
+                  <option value="all">{language === "th" ? "ทุกสถานะ" : "All statuses"}</option>
+                  <option value="registered">{t("registered", "Registered")}</option>
+                  <option value="checked-in">{t("checked", "Checked in")}</option>
+                  <option value="cancelled">{language === "th" ? "หมดอายุหรือยกเลิก" : "Expired or cancelled"}</option>
+                </select>
+              </label>
+              {(registrationStatusFilter !== "all" || registrationListQuery.trim()) && <button type="button"
+                className="font-semibold text-blue-700 underline" onClick={onResetRegistrationFilters}>
+                {language === "th" ? "ล้างตัวกรองและแสดงทั้งหมด" : "Clear filters and show all"}
+              </button>}
+            </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5 md:hidden">
               <span className="mr-1 text-[10px] font-semibold text-slate-400">{t("sortBy", "Sort by")}</span>
               {renderSortButton("timestamp", t("time", "Time"))}
@@ -433,7 +451,7 @@ export function RegistrationsScreen({
             </button>}
           </div>}
           <PaidAttendeeRoster checkerMode={checkerMode} language={language} people={filteredPaid} total={paidPeople.length}
-            onRefresh={() => setPaidRevision(n => n + 1)} onManageBooking={onManagePaidBooking}
+            onRefresh={() => { onResetRegistrationFilters(); setPaidRevision(n => n + 1); }} onManageBooking={onManagePaidBooking}
             onCancelBooking={apiFetch && onPaidBookingCancelled ? async (person, reason, key) => {
               const path = `/api/events/${encodeURIComponent(person.event_id)}/paid-registration/bookings/${encodeURIComponent(person.booking_id)}/manage`;
               const response = await apiFetch(path, {
@@ -799,7 +817,7 @@ export function RegistrationsScreen({
               <button
                 type="button"
                 className={statsCardClass("all", "border-slate-200 bg-white")}
-                onClick={() => {setRosterOpen(true);onRegistrationStatusFilterChange("all");}}
+                onClick={() => {setRosterOpen(true);onResetRegistrationFilters();}}
                 aria-pressed={registrationStatusFilter === "all"}
                 aria-label={`${t("total", "Total")}: ${shownTotal}`}
               >

@@ -6939,6 +6939,14 @@ export default function App() {
     });
   };
 
+  const resetRegistrationFilters = () => {
+    const waitForSearchReset = Boolean(registrationSearchQueryRef.current);
+    setRegistrationListQuery("");
+    setRegistrationStatusFilter("all");
+    registrationStatusFilterRef.current = "all";
+    if (!waitForSearchReset) void fetchRegistrations(selectedEventId, { query: "", status: "all" });
+  };
+
   const fetchRegistrationChatBatches = async (eventId = selectedEventId, options?: { silent?: boolean }) => {
     if (!eventId) return;
     const requestVersion = ++workspaceReadVersionsRef.current.batches;
@@ -10308,6 +10316,7 @@ export default function App() {
                 onRegistrationSortChange={handleRegistrationSortChange}
                 registrationStatusFilter={registrationStatusFilter}
                 onRegistrationStatusFilterChange={handleRegistrationStatusFilterChange}
+                onResetRegistrationFilters={resetRegistrationFilters}
                 visibleRegistrations={visibleRegistrations}
                 selectedRegistrationId={selectedRegistrationId}
                 onSelectRegistration={setSelectedRegistrationId}

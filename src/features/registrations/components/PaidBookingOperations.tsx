@@ -1,6 +1,7 @@
 import { Lock, LockOpen, Pencil, Check, X } from "lucide-react";
 import { paidSeminarFields, type PaidSeminarField } from "../../../../backend/paidSeminarFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PaymentWindowInput, readPaymentWindowMinutes } from "./PaymentWindowInput";
 
 type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type Booking = {
@@ -49,6 +50,7 @@ const errorLabels: Record<string, Copy> = {
   duplicate_attendee_in_booking: ["มีชื่อผู้เข้าร่วมซ้ำกันในใบจองนี้", "This booking contains a duplicate attendee name."],
   state_conflict: ["สถานะใบจองไม่รองรับการดำเนินการนี้", "This operation is unavailable for the current booking status."],
   hold_expired: ["หมดเวลาชำระเงินแล้ว", "The payment deadline has passed."],
+  hold_cutoff_reached: ["กำหนดเดิมถึงวันปิดรับของงานแล้ว จึงขยายเวลาเพิ่มไม่ได้", "The current deadline has reached the event cutoff."],
   already_checked_in: ["มีผู้เข้าร่วมเช็กอินแล้ว", "An attendee has already checked in."],
   registration_field_locked: ["ช่องนี้ถูกล็อก กรุณาปลดล็อกก่อนแก้ไข", "Unlock this field before editing."],
   invalid_admin_action: ["กรุณาตรวจข้อมูลการดำเนินการ", "Check the operation details."],
@@ -138,6 +140,12 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
     const reason = String(values.get("reason") || "").trim() || (action === "apply_coupon" ? "Coupon applied by staff" : "");
     const copy = actionLabels[action];
     if (!copy) return;
+    const changesDeadline = action === "extend" || action === "reinstate";
+    const holdMinutes = changesDeadline ? readPaymentWindowMinutes(values) : null;
+    if (changesDeadline && holdMinutes === null) {
+      setError(errorLabels.invalid_admin_action);
+      return;
+    }
     const unitMinor = Math.round(Number(values.get("unit_price")) * 100);
     if (action === "correct_price" && (!attendee || !Number.isSafeInteger(unitMinor) || (unitMinor <= 0 || unitMinor === attendee.unit_minor))) {
       setError(errorLabels.invalid_price_correction);
@@ -153,7 +161,7 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
       action, reason, version: booking.version,
       ...(action==="adjust_room"?{attendee_id:attendee?.id,answer_key:"room_preference",answer_value:String(values.get("room_preference")||""),unit_minor:unitMinor}:{}),
       ...(action==="settle_surplus"?{settlement_kind:String(values.get("settlement_kind")),settlement_minor:Math.round(Number(values.get("settlement_amount"))*100),refund_reference:String(values.get("settlement_reference")||"").trim()}:{}),
-      ...(["extend", "reinstate"].includes(action) ? { hold_minutes: Number(values.get("hold_minutes")) } : {}),
+      ...(holdMinutes !== null ? { hold_minutes: holdMinutes } : {}),
       ...(action === "correct_price" ? { attendee_id: attendee?.id, unit_minor: unitMinor } : {}),
       ...(action === "apply_coupon" ? { coupon_code: couponCode } : {}),
       ...(action === "refund" ? { refund_reference: String(values.get("refund_reference") || "").trim() } : {}),
@@ -277,9 +285,8 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
                 placeholder={((attendee?.unit_minor ?? 0) / 100).toFixed(2)} className={input} />
             </label>
           </>}
-          {(selectedAction === "extend" || selectedAction === "reinstate") && <label>{t("ระยะเวลาชำระเพิ่ม (นาที)", "Additional payment time (minutes)")}
-            <input name="hold_minutes" type="number" min={5} max={43200} defaultValue={1440} className={input} />
-          </label>}
+          {(selectedAction === "extend" || selectedAction === "reinstate") &&
+            <PaymentWindowInput language={language} inputClass={input} fromExistingDeadline={selectedAction === "extend"} />}
           {selectedAction === "refund" && <label>{t("เลขอ้างอิงการโอนคืน", "Refund transfer reference")}
             <input name="refund_reference" className={input} required />
           </label>}

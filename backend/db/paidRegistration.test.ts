@@ -515,20 +515,30 @@ test("paid groups reserve capacity, replay safely, and expire once", async () =>
     const operationsBooking = await db.createPaidBooking({ ...command, eventId: operationsEvent.id, key: "admin-hold" });
     const common = { eventId: operationsEvent.id, bookingId: operationsBooking.id,
       organizationId: "org_default", actorId: "reviewer", reason: "Customer requested" };
-    assert.equal((await db.readPaidAdminBooking(operationsEvent.id, "org_default", operationsBooking.reference))?.state, "awaiting_payment");
+    const initialBooking = await db.readPaidAdminBooking(operationsEvent.id, "org_default", operationsBooking.reference);
+    assert.equal(initialBooking?.state, "awaiting_payment");
     await assert.rejects(db.readPaidAdminBooking(operationsEvent.id, "other", operationsBooking.reference), /event_not_found/);
     const extended = await db.managePaidBooking({ ...common, action: "extend", key: "extend-hold",
-      version: 1, holdMinutes: 120 });
+      version: 1, holdMinutes: 3 * 1440 });
     assert.equal(extended.status, "awaiting_payment");
+    assert.equal(Date.parse(extended.due_at), Number(initialBooking?.due_ms) + 3 * 86_400_000);
     assert.deepEqual(await db.managePaidBooking({ ...common, action: "extend", key: "extend-hold",
-      version: 1, holdMinutes: 120 }), extended);
+      version: 1, holdMinutes: 3 * 1440 }), extended);
     await assert.rejects(db.managePaidBooking({ ...common, action: "extend", key: "conflicting",
       version: 1, holdMinutes: 120 }), /version_conflict/);
+    const setCutoff = fixture.prepare("UPDATE paid_event_settings SET cutoff_ms=? WHERE event_id=?");
+    setCutoff.run(Date.parse(extended.due_at), operationsEvent.id);
+    await assert.rejects(db.managePaidBooking({ ...common, action: "extend", key: "at-cutoff",
+      version: 2, holdMinutes: 1440 }), /hold_cutoff_reached/);
+    setCutoff.run(settings.cutoffMs, operationsEvent.id);
     fixture.prepare("UPDATE paid_bookings SET created_ms=1,due_ms=2 WHERE id=?").run(operationsBooking.id);
     assert.equal(await db.expirePaidBookings(operationsEvent.id), 1);
+    const beforeReinstatement = Date.now();
     const restored = await db.managePaidBooking({ ...common, action: "reinstate", key: "reinstate",
-      version: 3, holdMinutes: 60 });
+      version: 3, holdMinutes: 7 * 1440 });
     assert.equal(restored.status, "awaiting_payment");
+    assert.ok(Date.parse(restored.due_at) >= beforeReinstatement + 7 * 86_400_000);
+    assert.ok(Date.parse(restored.due_at) <= Date.now() + 7 * 86_400_000);
     const cancelled = await db.managePaidBooking({ ...common, action: "cancel", key: "cancel",
       version: 4 });
     assert.equal(cancelled.status, "cancelled");
