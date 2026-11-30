@@ -62,7 +62,9 @@ test("browser and server sanitizers preserve editor layout on desktop and mobile
       return syncEventTranslation({
         source: { event_description: '<p style="text-align:center">ไปที่ <a href="/schedule">กำหนดการ</a></p>' },
         previousSource: {}, sourceLanguage: "th", previousLanguage: "", current: initialEventTranslation,
-        translate: async () => ({ event_description_0: '<p>See <a href="/wrong">the schedule</a></p>' }),
+        translate: Promise.resolve.bind(Promise, {
+          event_description_0: '<p>See <a href="/wrong">the schedule</a></p>',
+        }),
       });
     });
     assert.equal(translated.fields.event_description, '<p style="text-align:center">See <a href="/schedule">the schedule</a></p>');
