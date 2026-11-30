@@ -904,6 +904,16 @@ function getStoredLanguage(): AppLanguage {
   return window.localStorage.getItem("meetrix-language") === "en" ? "en" : "th";
 }
 
+const HELP_BUBBLE_STORAGE_KEY = "jad108-show-help-bubble";
+
+function getStoredHelpBubbleVisibility() {
+  try {
+    return window.localStorage.getItem(HELP_BUBBLE_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function getPublicEventChatHistoryStorageKey(slug: string) {
   return `${PUBLIC_EVENT_CHAT_HISTORY_STORAGE_KEY_PREFIX}:${slug}`;
 }
@@ -2422,6 +2432,7 @@ export default function App() {
   const [knowledgeActionsOpen, setKnowledgeActionsOpen] = useState(false);
   const [contextOptimizing, setContextOptimizing] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [showHelpBubble, setShowHelpBubble] = useState(getStoredHelpBubbleVisibility);
   const [hoverDropdownEnabled, setHoverDropdownEnabled] = useState(false);
   const [registrationVisibleCount, setRegistrationVisibleCount] = useState(120);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -10557,6 +10568,16 @@ export default function App() {
               canManageUsers={canManageUsers}
               themeMode={themeMode}
               onThemeModeChange={setThemeMode}
+              showHelpBubble={showHelpBubble}
+              onShowHelpBubbleChange={visible => {
+                setShowHelpBubble(visible);
+                if (!visible) setHelpOpen(false);
+                try {
+                  window.localStorage.setItem(HELP_BUBBLE_STORAGE_KEY, visible ? "1" : "0");
+                } catch {
+                  // Apply the preference for this session when storage is unavailable.
+                }
+              }}
               onOpenTeamAccess={() => setActiveTab("team")}
               settings={settings}
               onSettingsChange={setSettings}
@@ -10690,7 +10711,7 @@ export default function App() {
         getEventStatusTone={getEventStatusTone}
         getEventStatusLabel={getEventStatusLabel}
         getRegistrationStatusTone={getRegistrationStatusTone}
-        helpContent={helpContent}
+        helpContent={showHelpBubble ? helpContent : null}
         helpOpen={helpOpen}
         onHelpOpenChange={setHelpOpen}
         isChatConsoleTab={isChatConsoleTab}

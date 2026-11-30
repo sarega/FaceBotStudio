@@ -1,12 +1,139 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { Grip, Minus, MonitorCog } from "lucide-react";
 
 export type AdminAgentWindowMode = "docked" | "floating" | "minimized";
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type Gesture = { id: number; x: number; y: number; bounds: Bounds };
+type Position = Pick<Bounds, "x" | "y">;
+type LauncherDrag = { id: number; pointer: Position; bounds: DOMRect; position: Position | null };
 const STORAGE_KEY = "meetrix-admin-agent-window";
+const LAUNCHER_STORAGE_KEY = "jad108-admin-agent-launcher";
 const MARGIN = 8;
+const DRAG_THRESHOLD = 6;
+
+function arrowOffset(event: KeyboardEvent<HTMLButtonElement>) {
+  const step = event.shiftKey ? 40 : 12;
+  const offsets: Record<string, [number, number]> = {
+    ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step],
+  };
+  return Object.hasOwn(offsets, event.key) ? offsets[event.key] : null;
+}
+
+function constrainLauncher(position: Position, { width, height }: Pick<DOMRect, "width" | "height">): Position {
+  return {
+    x: Math.max(MARGIN, Math.min(position.x, window.innerWidth - width - MARGIN)),
+    y: Math.max(MARGIN, Math.min(position.y, window.innerHeight - height - MARGIN)),
+  };
+}
+
+function readLauncherPosition(): Position | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAUNCHER_STORAGE_KEY) || "null");
+    return Number.isFinite(saved?.x) && Number.isFinite(saved?.y) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function AdminAgentLauncher({ buttonRef, busy, hidden, thai, onOpen }: {
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  busy: boolean;
+  hidden: boolean;
+  thai: boolean;
+  onOpen: () => void;
+}) {
+  const [position, setPosition] = useState(readLauncherPosition);
+  const drag = useRef<LauncherDrag | null>(null);
+  const didDrag = useRef(false);
+
+  useLayoutEffect(() => {
+    if (hidden) return;
+    const clamp = () => {
+      const button = buttonRef.current;
+      if (!button) return;
+      const bounds = button.getBoundingClientRect();
+      setPosition(current => {
+        if (!current) return null;
+        const next = constrainLauncher(current, bounds);
+        return current.x === next.x && current.y === next.y ? current : next;
+      });
+    };
+    clamp();
+    window.addEventListener("resize", clamp);
+    return () => window.removeEventListener("resize", clamp);
+  }, [buttonRef, busy, hidden]);
+
+  const rememberPosition = (next: Position) => {
+    setPosition(next);
+    try {
+      localStorage.setItem(LAUNCHER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Keep the new position for this session when storage is unavailable.
+    }
+  };
+
+  const getDragPosition = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return null;
+    const dx = event.clientX - start.pointer.x;
+    const dy = event.clientY - start.pointer.y;
+    if (!didDrag.current && Math.hypot(dx, dy) < DRAG_THRESHOLD) return null;
+    didDrag.current = true;
+    return constrainLauncher({ x: start.bounds.x + dx, y: start.bounds.y + dy }, start.bounds);
+  };
+
+  return (
+    <button ref={buttonRef} type="button" hidden={hidden}
+      aria-label={thai ? "เปิดหน้าต่าง Admin Agent" : "Open Admin Agent"}
+      aria-expanded={false}
+      aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+      title={thai ? "คลิกเพื่อเปิด ลากหรือใช้ปุ่มลูกศรเพื่อย้าย" : "Click to open, drag or use arrow keys to move"}
+      style={{ display: hidden ? "none" : undefined, left: position?.x, top: position?.y }}
+      onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        didDrag.current = false;
+        drag.current = {
+          id: event.pointerId,
+          pointer: { x: event.clientX, y: event.clientY },
+          bounds: event.currentTarget.getBoundingClientRect(),
+          position,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={event => {
+        const next = getDragPosition(event);
+        if (next) setPosition(next);
+      }}
+      onPointerUp={event => {
+        if (drag.current?.id !== event.pointerId) return;
+        const next = getDragPosition(event);
+        drag.current = null;
+        if (next) rememberPosition(next);
+      }}
+      onLostPointerCapture={event => {
+        const start = drag.current;
+        if (start?.id !== event.pointerId) return;
+        drag.current = null;
+        setPosition(start.position ? constrainLauncher(start.position, start.bounds) : null);
+      }}
+      onKeyDown={event => {
+        const direction = arrowOffset(event);
+        if (!direction) return;
+        event.preventDefault();
+        const bounds = event.currentTarget.getBoundingClientRect();
+        rememberPosition(constrainLauncher({ x: bounds.x + direction[0], y: bounds.y + direction[1] }, bounds));
+      }}
+      onClick={event => {
+        if (event.detail === 0 || !didDrag.current) onOpen();
+      }}
+      className={`fixed z-40 inline-flex w-max cursor-grab touch-none select-none items-center gap-2 rounded-full bg-violet-700 px-4 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-violet-800 active:cursor-grabbing ${position ? "" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-3 sm:right-6"}`}>
+      <MonitorCog aria-hidden="true" className="h-4 w-4" />
+      Admin Agent
+      {busy && <span role="status" aria-label={thai ? "กำลังทำงาน" : "Working"} className="h-2 w-2 animate-pulse rounded-full bg-white" />}
+    </button>
+  );
+}
 
 function constrain(bounds: Bounds): Bounds {
   const maxWidth = Math.max(1, window.innerWidth - MARGIN * 2);
@@ -57,7 +184,6 @@ export function FloatingAdminAgent({
   const moveLabel = thai ? "ย้ายหน้าต่าง Admin Agent" : "Move Admin Agent window";
   const resizeLabel = thai ? "ปรับขนาดหน้าต่าง Admin Agent" : "Resize Admin Agent window";
   const minimizeLabel = thai ? "ย่อหน้าต่าง Admin Agent" : "Minimize Admin Agent";
-  const openLabel = thai ? "เปิดหน้าต่าง Admin Agent" : "Open Admin Agent";
 
   useEffect(() => {
     const onResize = () => setBounds(current => constrain(current));
@@ -100,26 +226,17 @@ export function FloatingAdminAgent({
       gesture.current = null;
     },
     onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-      const step = event.shiftKey ? 40 : 12;
-      const delta: Record<string, [number, number]> = {
-        ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step],
-      };
-      if (!delta[event.key]) return;
+      const offset = arrowOffset(event);
+      if (!offset) return;
       event.preventDefault();
-      const next = resolve(bounds, ...delta[event.key], resize);
+      const next = resolve(bounds, ...offset, resize);
       setBounds(next);
       remember(next);
     },
   });
 
   return <>
-    {!floating && <button ref={launcher} type="button" aria-label={openLabel} aria-expanded={false}
-      onClick={() => onModeChange("floating")}
-      className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-3 z-40 inline-flex items-center gap-2 rounded-full bg-violet-700 px-4 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-violet-800 sm:right-6">
-      <MonitorCog className="h-4 w-4" />
-      Admin Agent
-      {busy && <span role="status" aria-label={thai ? "กำลังทำงาน" : "Working"} className="h-2 w-2 animate-pulse rounded-full bg-white" />}
-    </button>}
+    <AdminAgentLauncher buttonRef={launcher} busy={busy} hidden={floating} thai={thai} onOpen={() => onModeChange("floating")} />
     {mode !== "docked" && <section aria-label="Admin Agent" hidden={!floating}
       style={{ width: bounds.width, height: bounds.height, left: bounds.x, top: bounds.y, display: floating ? "flex" : "none" }}
       className="app-overlay-surface fixed z-40 min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-300 shadow-2xl">

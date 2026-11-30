@@ -66,6 +66,8 @@ type SettingsScreenProps = {
   canManageUsers: boolean;
   themeMode: "light" | "dark" | "system";
   onThemeModeChange: (mode: "light" | "dark" | "system") => void;
+  showHelpBubble: boolean;
+  onShowHelpBubbleChange: (visible: boolean) => void;
   onOpenTeamAccess: () => void;
   settings: Settings;
   onSettingsChange: (nextSettings: Settings) => void;
@@ -132,6 +134,8 @@ export function SettingsScreen({
   canManageUsers,
   themeMode,
   onThemeModeChange,
+  showHelpBubble,
+  onShowHelpBubbleChange,
   onOpenTeamAccess,
   settings,
   onSettingsChange,
@@ -272,6 +276,11 @@ export function SettingsScreen({
               <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.language", "Language")}<select value={preferences.language} onChange={(event) => { const nextLanguage = event.target.value === "en" ? "en" : "th"; setPreferences({ ...preferences, language: nextLanguage }); onLanguageChange(nextLanguage); }} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal"><option value="th">ไทย</option><option value="en">English</option></select></label>
               <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.timezone", "Time zone")}<input list="settings-timezones" value={preferences.timezone} onChange={(event) => setPreferences({ ...preferences, timezone: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal" /><datalist id="settings-timezones"><option value="Asia/Bangkok" /><option value="Asia/Singapore" /><option value="Asia/Tokyo" /><option value="Europe/London" /><option value="America/New_York" /></datalist></label>
               <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500 sm:col-span-2">{label("settings.appearance", "Appearance")}<select value={themeMode} onChange={(event) => onThemeModeChange(event.target.value as "light" | "dark" | "system")} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal"><option value="system">{label("settings.systemSetting", "Use system setting")}</option><option value="light">{label("user.light", "Light")}</option><option value="dark">{label("user.dark", "Dark")}</option></select></label>
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-700 sm:col-span-2">
+                <input type="checkbox" checked={showHelpBubble} onChange={event => onShowHelpBubbleChange(event.target.checked)}
+                  className="h-4 w-4 accent-blue-600" />
+                {label("settings.showHelpBubble", "Show Help bubble in this browser")}
+              </label>
             </div>
             {preferencesMessage && <p className={`mt-4 text-sm ${/failed|valid/i.test(preferencesMessage) ? "text-rose-600" : "text-emerald-600"}`}>{preferencesMessage}</p>}
           </div>
