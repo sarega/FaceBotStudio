@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, LogOut, Ticket, UserRound } from "lucide-react";
-import { customerApi, type CustomerAccount } from "../../customer-account/components/CustomerAccountScreen";
+import { customerApi, type CustomerAccount } from "../../customer-account/customerApi";
 import { WorkspaceSwitchLink } from "../../../components/shared/WorkspaceSwitchLink";
 
 export function PublicCustomerMenu({ compact = false, locale = "th" }: {

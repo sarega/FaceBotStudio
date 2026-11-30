@@ -1,3 +1,4 @@
+import type { PaidSlipScan, PaidSlipScanTarget } from "./paidRegistration";
 import type { PaidCarpoolPlan, PaidCarpoolUpdate } from "../carpoolPlan";
 import type { UserRole } from "../../src/lib/staffRoles";
 export type { UserRole } from "../../src/lib/staffRoles";
@@ -1058,7 +1059,7 @@ export interface RecordLlmUsageInput {
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;
-  estimated_cost_usd?: number;
+  estimated_cost_usd?: number | null;
   metadata?: Record<string, unknown>;
 }
 
@@ -1068,6 +1069,7 @@ export interface LlmUsageTotalsRow {
   completion_tokens: number;
   total_tokens: number;
   estimated_cost_usd: number;
+  unknown_cost_count: number;
   last_used_at: string | null;
 }
 
@@ -1081,6 +1083,12 @@ export interface LlmUsageSummaryRow {
   selected_event: LlmUsageTotalsRow;
   overall_models: LlmUsageModelSummaryRow[];
   selected_event_models: LlmUsageModelSummaryRow[];
+}
+
+export interface EventModelAssignmentRow {
+  id: string;
+  name: string;
+  model: string;
 }
 
 export interface AppDatabase {
@@ -1119,6 +1127,10 @@ export interface AppDatabase {
   reviewPaidProof(input: PaidReviewInput): Promise<PaidReviewReceipt>;
   readPaidProof(eventId: string, bookingId: string, attemptId: string, organizationId: string): Promise<{ mime: string; content: Buffer } | undefined>;
   submitPaidProof(input: PaidProofInput): Promise<PaidProofReceipt>;
+  claimPaidSlipScan(target: PaidSlipScanTarget, retry?: boolean, organizationId?: string): Promise<{ scan: PaidSlipScan; token?: string } | undefined>;
+  finishPaidSlipScan(target: PaidSlipScanTarget, token: string, result: Omit<PaidSlipScan, "status"> | null): Promise<PaidSlipScan | undefined>;
+  listPendingPaidSlipScans(): Promise<PaidSlipScanTarget[]>;
+
   purgeExpiredPaidProofImages(cutoffMs: number, limit: number): Promise<number>;
   expirePaidBookings(eventId: string): Promise<number>;
   getPaidPaymentDisplay(eventId: string): Promise<{ bank_name: string; account_name: string; account_number: string; qr_png_base64: string }>;
@@ -1140,6 +1152,7 @@ export interface AppDatabase {
   close(): Promise<void>;
   getSettingsMap(eventId?: string): Promise<Record<string, string>>;
   getSettingValue(key: string, eventId?: string): Promise<string | undefined>;
+  listEventModelAssignments(organizationId: string): Promise<EventModelAssignmentRow[]>;
   compareAndSetEventSetting(eventId: string, key: string, expected: string, value: string): Promise<boolean>;
   upsertSettings(entries: Record<string, string>, eventId?: string): Promise<void>;
   getRegistrationById(id: string): Promise<RegistrationRow | undefined>;
@@ -1340,8 +1353,8 @@ export interface AppDatabase {
   recordAuditLog(entry: AuditLogEntryInput): Promise<void>;
   listAuditLogs(limit: number): Promise<AuditLogRow[]>;
   recordLlmUsage(entry: RecordLlmUsageInput): Promise<void>;
-  getLlmUsageSummary(eventId?: string): Promise<LlmUsageSummaryRow>;
-  getLlmUsageDetails(): Promise<{daily:Record<string,unknown>[];monthly:Record<string,unknown>[];sources:Record<string,unknown>[];recent:Record<string,unknown>[]}>;
+  getLlmUsageSummary(organizationId: string, eventId?: string): Promise<LlmUsageSummaryRow>;
+  getLlmUsageDetails(organizationId: string): Promise<{daily:Record<string,unknown>[];monthly:Record<string,unknown>[];sources:Record<string,unknown>[];recent:Record<string,unknown>[]}>;
   listCheckinSessions(eventId: string): Promise<CheckinSessionRow[]>;
   createCheckinSession(input: CreateCheckinSessionInput): Promise<CheckinSessionRow>;
   getCheckinSessionByTokenHash(tokenHash: string): Promise<CheckinSessionRow | undefined>;

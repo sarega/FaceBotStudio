@@ -12,7 +12,7 @@ export default defineConfig(({mode}) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('@zxing/browser')) return 'scanner';
+            if (id.includes('/@zxing/')) return 'scanner';
             if (id.includes('motion')) return 'motion';
             if (id.includes('lucide-react')) return 'icons';
             if (id.includes('react-markdown')) return 'markdown';

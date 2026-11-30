@@ -2,7 +2,7 @@ import { isOptionalAttendeePhone } from "../../../lib/attendeePhone";
 import { PaymentCountdown } from "../../../components/PaymentCountdown";
 import { roomSurchargeMinor, paidSeminarFields, seminarDefaultAnswers, type PaidSeminarField } from "../../../../backend/paidSeminarFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { customerApi, type CustomerAccount } from "../../customer-account/components/CustomerAccountScreen";
+import { customerApi, type CustomerAccount } from "../../customer-account/customerApi";
 
 type Catalog = { payment_mode?: "promptpay" | "external_manual"; pricing_version: number; fields: PaidSeminarField[]; categories: { id: string; label: string; unit_minor: number; accommodation_discount_minor?: number }[] };
 type Attendee = { category_id: string; first_name: string; last_name: string; phone?: string; answers?: Record<string, string> };

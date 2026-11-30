@@ -10,7 +10,6 @@ type WorkspaceInsightsDockProps = {
   hasAnyUnsavedSettings: boolean;
   activeLlmModel: string;
   eventTokens: string;
-  totalCost: string;
 };
 
 export function WorkspaceInsightsDock({
@@ -21,7 +20,6 @@ export function WorkspaceInsightsDock({
   hasAnyUnsavedSettings,
   activeLlmModel,
   eventTokens,
-  totalCost,
 }: WorkspaceInsightsDockProps) {
   if (!visible) return null;
 
@@ -43,7 +41,6 @@ export function WorkspaceInsightsDock({
               className="mt-2"
               stats={[
                 { label: "Event tokens", value: eventTokens, tone: "blue" },
-                { label: "Total cost", value: totalCost, tone: "neutral" },
               ]}
             />
           </div>

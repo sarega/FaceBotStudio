@@ -4,7 +4,8 @@ import { CustomerVerificationNotice } from "./CustomerVerificationNotice";
 import { CustomerPaidBookings } from "./CustomerPaidBookings";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bell, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, FileImage, LayoutDashboard, LogOut, Menu, Shield, Ticket, UserRound, X } from "lucide-react";
-import { CustomerAccountScreen, useCustomerApi, type CustomerAccount } from "./CustomerAccountScreen";
+import { CustomerAccountScreen } from "./CustomerAccountScreen";
+import { useCustomerApi, type CustomerAccount } from "../customerApi";
 
 type CustomerAppSection = "dashboard" | "tickets" | "orders" | "profile" | "notifications" | "security";
 

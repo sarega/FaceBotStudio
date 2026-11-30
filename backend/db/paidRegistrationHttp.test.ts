@@ -1,3 +1,4 @@
+import { eventTextFingerprint } from "../../src/lib/eventLocalization";
 import { reportNames } from "../../src/lib/reportFilenames";
 import type { ReportKind } from "../../src/lib/registrationReportKinds";
 import sharp from "sharp";
@@ -81,8 +82,20 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
           appendFileSync(${JSON.stringify(sentEmail)}, options.body + "\\n");
           return Promise.resolve(Response.json({ id: "fixture-email" }));
         }
-        if (String(input) !== "https://openrouter.ai/api/v1/chat/completions") return fetch(input, options);
+        if (String(input) !== "https://openrouter.ai/api/v1/chat/completions") {
+          if (new URL(String(input)).origin === ${JSON.stringify(origin)}) return fetch(input, options);
+          return Promise.reject(new Error("Unexpected network request from the isolated payment fixture"));
+        }
         const request = JSON.parse(options.body);
+        if (request.messages?.[0]?.content?.startsWith?.("Translate public event content")) {
+          const source = JSON.parse(request.messages[1].content);
+          return Promise.resolve(Response.json({
+            model: "fixture/translation", usage: { prompt_tokens: 5, completion_tokens: 2, cost: 0 },
+            choices: [{ message: { content: JSON.stringify(Object.fromEntries(
+              Object.entries(source).map(([name, value]) => [name, "translated " + value]),
+            )) } }],
+          }));
+        }
         if (request.provider?.zdr !== true || request.provider?.data_collection !== "deny" ||
             !request.messages[0].content[1].image_url.url.startsWith("data:image/")) {
           return Promise.resolve(Response.json({}, { status: 400 }));
@@ -140,6 +153,86 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal((await db.getUserById(owner.id))?.display_name, "Fixture owner");
     const originalSession = await fetch(origin + "/api/auth/me", { headers: ownerHeaders });
     assert.equal((await originalSession.json()).user.role, "owner");
+    const aiPath = origin + "/api/ai-management";
+    const updateAi = (headers: Record<string, string>, body: object) =>
+      fetch(aiPath, { method: "POST", headers, body: JSON.stringify(body) });
+    assert.equal((await fetch(aiPath, { headers: staffCreateHeaders })).status, 403);
+    assert.equal((await fetch(aiPath + "/balance", { headers: staffCreateHeaders })).status, 403);
+    assert.equal((await fetch(aiPath, { headers: previewHeaders })).status, 403);
+    assert.equal((await updateAi(ownerHeaders, { grants: [reviewer.id] })).status, 200);
+    assert.equal((await updateAi(staffCreateHeaders, { grants: [] })).status, 403);
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: event.id, model: "test/assigned" } })).status, 200);
+    const staleSettings = await fetch(origin + "/api/settings", {
+      method: "POST", headers: staffCreateHeaders,
+      body: JSON.stringify({ event_id: event.id, llm_model: "test/stale", context: "Fixture context" }),
+    });
+    assert.equal(staleSettings.status, 200);
+    assert.equal(await db.getSettingValue("llm_model", event.id), "test/assigned");
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: event.id, model: "invalid" } })).status, 400);
+
+    const tenant = new Database(database);
+    try {
+      tenant.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
+        .run("ai-foreign-org", "Foreign AI Fixture", "ai-foreign-org");
+    } finally {
+      tenant.close();
+    }
+    const foreignAiEvent = await db.createEvent({ name: "Foreign AI Fixture", organizer_id: "ai-foreign-org" });
+    await db.recordLlmUsage({ event_id: foreignAiEvent.id, source: "foreign", provider: "openrouter", model: "test/secret" });
+    for (const cost of [null, 0, 0.5]) {
+      await db.recordLlmUsage({
+        event_id: event.id, source: "fixture", provider: "openrouter", model: "test/assigned",
+        estimated_cost_usd: cost, prompt_tokens: 4, total_tokens: 4, metadata: { cost_known: cost !== null },
+      });
+    }
+    const usageClock = new Database(database);
+    try {
+      usageClock.prepare("UPDATE llm_usage_events SET created_at = '2026-11-30 17:30:00' WHERE event_id = ?").run(event.id);
+    } finally {
+      usageClock.close();
+    }
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: foreignAiEvent.id, model: "test/foreign" } })).status, 404);
+    const usage = await (await fetch(aiPath, { headers: staffCreateHeaders })).json();
+    assert.equal(usage.usage.overall.request_count, 3);
+    assert.equal(usage.usage.overall.estimated_cost_usd, 0.5);
+    assert.equal(usage.usage.overall.unknown_cost_count, 1);
+    assert.equal(usage.details.recent.length, 3);
+    assert.equal(usage.details.daily[0].period, "2026-12-01");
+    assert.equal(usage.details.monthly[0].period, "2026-12");
+    assert.ok(usage.details.recent.some((row: { estimated_cost_usd: number | null }) => row.estimated_cost_usd === null));
+    assert.ok(usage.details.recent.some((row: { estimated_cost_usd: number | null }) => row.estimated_cost_usd === 0));
+    assert.equal((await updateAi(staffCreateHeaders, { event_model: { id: event.id, model: "" } })).status, 200);
+    assert.equal((await updateAi(ownerHeaders, { grants: [] })).status, 200);
+    assert.equal((await fetch(aiPath, { headers: staffCreateHeaders })).status, 403);
+    assert.equal((await fetch(origin + "/api/llm/usage-summary?event_id=" + event.id, { headers: staffCreateHeaders })).status, 403);
+
+    const translate = (eventId: string, headers: Record<string, string>) =>
+      fetch(`${origin}/api/events/${eventId}/translate-content`, {
+        method: "POST", headers,
+        body: JSON.stringify({ source: "th", target: "en", segments: { event_name_0: "ตัวอย่าง" } }),
+      });
+    assert.equal((await translate(event.id, previewHeaders)).status, 403);
+    const translation = await translate(event.id, ownerHeaders);
+    assert.equal(translation.status, 200, await translation.clone().text());
+    assert.deepEqual((await translation.json()).segments, { event_name_0: "translated ตัวอย่าง" });
+
+    const writeTranslations = () => fetch(`${origin}/api/events/${event.id}/translations`, {
+      method: "PUT", headers: ownerHeaders,
+      body: JSON.stringify({
+        expected: eventTextFingerprint(""),
+        translations: JSON.stringify({ en: { status: "draft", fields: { event_name: "Fixture translation" } } }),
+      }),
+    });
+    assert.equal((await writeTranslations()).status, 200);
+    assert.equal((await writeTranslations()).status, 409);
+
+    const rosterPage = await fetch(`${origin}/api/registrations?event_id=${event.id}&limit=5&offset=0`, { headers: staffCreateHeaders });
+    assert.equal(rosterPage.status, 200);
+    assert.equal(rosterPage.headers.get("X-Registration-Page-Size"), "5");
+    assert.equal(rosterPage.headers.get("X-Registration-Has-More"), "false");
+    assert.deepEqual(await rosterPage.json(), []);
+    assert.equal((await fetch(`${origin}/api/registrations?event_id=${foreignAiEvent.id}`, { headers: staffCreateHeaders })).status, 403);
+
     const profilePayload = { display_name: "  ผู้ดูแลทีม  ", id: "another-user", username: "changed", role: "owner" };
     assert.equal((await patchProfile(profilePayload, { "Content-Type": "application/json" })).status, 401);
     assert.equal((await patchProfile(profilePayload, { ...staffCreateHeaders, "x-csrf-token": "wrong" })).status, 403);
@@ -165,13 +258,13 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     const freeSettings = await db.getSettingsMap(freeEvent.id);
     assert.equal(freeSettings.event_public_page_enabled, "1");
     assert.equal(freeSettings.event_public_registration_enabled, "1");
-    assert.equal(freeSettings.event_catalog_visible, "0");
+    assert.equal(freeSettings.event_catalog_visible, "1");
     assert.equal(freeSettings.event_public_bot_enabled, "1");
     const freePublic = await fetch(origin + "/api/public/events/" + freeEvent.slug);
     assert.equal(freePublic.status, 200);
     assert.equal((await freePublic.json()).event.registration_enabled, true);
     const allCatalogEntries = await (await fetch(origin + "/api/public/events")).json();
-    assert.equal(allCatalogEntries.events.some(({ slug }: { slug: string }) => slug === freeEvent.slug), false);
+    assert.equal(allCatalogEntries.events.some(({ slug }: { slug: string }) => slug === freeEvent.slug), true);
     const oldFree = await db.createEvent({ name:"Existing web-only session",organizer_id:"org_default" });
     assert.equal((await db.getEventById(oldFree.id))?.status, "pending");
     const enabled = await fetch(origin + "/api/events/" + oldFree.id + "/enable-web-registration", {
@@ -1092,11 +1185,12 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     const teamCsvUrl = `${origin}/api/registrations/export?event_id=${event.id}&language=en&roster=`;
     const teamCsv = await fetch(teamCsvUrl + "active", { headers: operatorAccess });
     assert.equal(teamCsv.status, 200, await teamCsv.clone().text());
-    assert.match(teamCsv.headers.get("content-disposition") ?? "", /-active\.csv/);
+    assert.match(teamCsv.headers.get("content-disposition") ?? "", /Active-Attendee-Roster_http-paid-workshop_\d{4}-\d{2}-\d{2}\.csv/);
     assert.equal(teamCsv.headers.get("cache-control"), "private, no-store");
     const teamText = await teamCsv.text();
-    assert.match(teamText, /"One","Guest","Checked in","Adult","250\.00","","","test-owner@example\.com"/);
+    assert.match(teamText, /"One","Guest","Checked in","Adult","250\.00","","",""/);
     assert.match(teamText, /"Awaiting payment"/);
+    assert.doesNotMatch(teamText, /test-owner@example\.com/);
     assert.doesNotMatch(teamText, /booking_reference|customer_id|Expired|Cancelled/);
     const confirmedCsv = await fetch(teamCsvUrl + "confirmed", { headers: staffHeaders });
     assert.equal(confirmedCsv.status, 200);
@@ -1465,6 +1559,22 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal(assistedUpload.status, 202, await assistedUpload.clone().text());
     const assistedReceipt = await assistedUpload.json();
     assert.equal(assistedReceipt.status, "verification_pending");
+    const assistedQueueUrl = externalPrefix + "/review-queue?reference=" + assisted.reference;
+    let scan: Record<string, unknown> | undefined;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const queue = await fetch(assistedQueueUrl, { headers: staffHeaders });
+      scan = (await queue.json()).reviews[0]?.proofs[0]?.scan;
+      if (scan?.status === "done") break;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    assert.deepEqual(scan, {
+      status: "done", amountMinor: 50000, transferMs: Date.parse("2025-11-21T13:45:12+07:00"), payerName: "สมใจ ทดสอบ",
+    });
+    const reopened = await fetch(`${assistedPath}/proofs/${assistedReceipt.attempt_id}/auto-analysis`, {
+      method: "POST", headers: staffCreateHeaders,
+    });
+    assert.equal(reopened.status, 200);
+    assert.deepEqual(await reopened.json(), scan);
     const couponAfterSlip = await fetch(assistedPath + "/manage", {
       method: "POST", headers: { ...staffCreateHeaders, "Idempotency-Key": "staff-coupon-after-slip" },
       body: JSON.stringify({ action: "apply_coupon", coupon_code: "STAFF20", version: assistedReceipt.version, reason: "Already submitted" }),
@@ -1473,7 +1583,7 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal((await couponAfterSlip.json()).error, "state_conflict");
     assert.equal((await cancelOwned(assisted.id)).status, 409);
     assert.deepEqual((await paymentActions()).bookings, []);
-    const assistedQueue = await fetch(externalPrefix + "/review-queue?reference=" + assisted.reference, { headers: staffHeaders });
+    const assistedQueue = await fetch(assistedQueueUrl, { headers: staffHeaders });
     const [assistedReview] = (await assistedQueue.json()).reviews;
     assert.equal(assistedReview.claimed_minor, null);
     assert.equal(assistedReview.claimed_transfer_ms, null);

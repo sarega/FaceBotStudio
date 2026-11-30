@@ -66,11 +66,15 @@ type SettingsScreenProps = {
   canManageUsers: boolean;
   themeMode: "light" | "dark" | "system";
   onThemeModeChange: (mode: "light" | "dark" | "system") => void;
+  showHelpBubble: boolean;
+  onShowHelpBubbleChange: (visible: boolean) => void;
   onOpenTeamAccess: () => void;
   settings: Settings;
   onSettingsChange: (nextSettings: Settings) => void;
   aiSettingsDirty: boolean;
   llmModelsLoading: boolean;
+  onModelsChanged: () => Promise<void>;
+  canManageAI: boolean;
   onSaveAiSettings: () => unknown;
   saving: boolean;
   llmModels: LlmModelOption[];
@@ -130,12 +134,16 @@ export function SettingsScreen({
   canManageUsers,
   themeMode,
   onThemeModeChange,
+  showHelpBubble,
+  onShowHelpBubbleChange,
   onOpenTeamAccess,
   settings,
   onSettingsChange,
   aiSettingsDirty,
   llmModelsLoading,
   onSaveAiSettings,
+  onModelsChanged,
+  canManageAI,
   saving,
   llmModels,
   selectedEvent,
@@ -182,12 +190,9 @@ export function SettingsScreen({
   onSaveWebhookSettings,
 }: SettingsScreenProps) {
   const [section, setSection] = useState<"general" | "bot" | "system" | "ai">("general");
-  const [aiAccess,setAiAccess]=useState(false);
-  useEffect(()=>{let active=true;setAiAccess(false);if(authUser)void apiFetch("/api/ai-management/access").then(r=>r.ok?r.json():{allowed:false}).then(d=>{if(active)setAiAccess(d.allowed===true);}).catch(()=>{});return()=>{active=false;};},[authUser?.id]);
   const [preferences, setPreferences] = useState({ language, timezone: userTimezone });
   const [preferencesSaving, setPreferencesSaving] = useState(false);
   const [preferencesMessage, setPreferencesMessage] = useState("");
-  const [showCustomModelInput, setShowCustomModelInput] = useState(false);
   const label = (key: string, fallback: string) => translate(language, key, fallback);
   const isAdmin = authUser?.role === "admin";
   useEffect(() => {
@@ -234,18 +239,6 @@ export function SettingsScreen({
     checker: ["Assigned event check-in", "Read attendee status", "No settings changes"],
     viewer: ["Read assigned event data", "View operational logs", "No data changes"],
   }[authUser?.role || "viewer"];
-  const knownEventOverrideModelIds = new Set([
-    "google/gemini-3-flash-preview",
-    "openrouter/auto",
-    ...llmModels.map((model) => model.id),
-  ]);
-  const trimmedEventOverrideModel = settings.llm_model.trim();
-  const selectedEventUsesCustomModel = Boolean(trimmedEventOverrideModel) && !knownEventOverrideModelIds.has(trimmedEventOverrideModel);
-  const customModelInputVisible = showCustomModelInput || selectedEventUsesCustomModel;
-  const selectedEventOverrideSelectValue =
-    selectedEventUsesCustomModel || (showCustomModelInput && !trimmedEventOverrideModel)
-      ? "__custom__"
-      : settings.llm_model;
   const assignedEventIds = (channel: ChannelAccountRecord) =>
     channel.event_ids || (channel.event_id ? [channel.event_id] : []);
   const assignedEventNames = (channel: ChannelAccountRecord) =>
@@ -262,14 +255,14 @@ export function SettingsScreen({
       <div className="surface-panel rounded-2xl p-2">
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <button type="button" onClick={() => setSection("general")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "general" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.profile", "My profile")}</button>
-          {aiAccess&&<button type="button" onClick={()=>setSection("ai")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section==="ai"?"bg-blue-600 text-white":"text-slate-600 hover:bg-slate-100"}`}>AI Management</button>}
+          {canManageAI&&<button type="button" onClick={()=>setSection("ai")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section==="ai"?"bg-blue-600 text-white":"text-slate-600 hover:bg-slate-100"}`}>AI Management</button>}
           {canEditSettings && <button type="button" onClick={() => setSection("bot")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "bot" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.bot", "Bot & Channels")}</button>}
           {(!isAdmin || section === "system") && <button type="button" onClick={() => setSection("system")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "system" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.system", "Version & Updates")}</button>}
           {!isAdmin && canManageUsers && <button type="button" onClick={onOpenTeamAccess} className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">{label("settings.access", "Admin & Access")}</button>}
         </div>
       </div>
 
-      {section==="ai"&&aiAccess&&<AIManagement apiFetch={apiFetch} language={language} llmModels={llmModels}/>}
+      {section==="ai"&&canManageAI&&<AIManagement apiFetch={apiFetch} language={language} llmModels={llmModels} onModelsChanged={onModelsChanged}/>}
       {section === "general" && (
         <div className="grid items-start gap-4 xl:grid-cols-2">
           {authUser && <StaffProfileCard key={authUser.id} user={authUser} language={language} timezone={userTimezone}
@@ -283,6 +276,11 @@ export function SettingsScreen({
               <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.language", "Language")}<select value={preferences.language} onChange={(event) => { const nextLanguage = event.target.value === "en" ? "en" : "th"; setPreferences({ ...preferences, language: nextLanguage }); onLanguageChange(nextLanguage); }} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal"><option value="th">ไทย</option><option value="en">English</option></select></label>
               <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.timezone", "Time zone")}<input list="settings-timezones" value={preferences.timezone} onChange={(event) => setPreferences({ ...preferences, timezone: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal" /><datalist id="settings-timezones"><option value="Asia/Bangkok" /><option value="Asia/Singapore" /><option value="Asia/Tokyo" /><option value="Europe/London" /><option value="America/New_York" /></datalist></label>
               <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500 sm:col-span-2">{label("settings.appearance", "Appearance")}<select value={themeMode} onChange={(event) => onThemeModeChange(event.target.value as "light" | "dark" | "system")} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal"><option value="system">{label("settings.systemSetting", "Use system setting")}</option><option value="light">{label("user.light", "Light")}</option><option value="dark">{label("user.dark", "Dark")}</option></select></label>
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-700 sm:col-span-2">
+                <input type="checkbox" checked={showHelpBubble} onChange={event => onShowHelpBubbleChange(event.target.checked)}
+                  className="h-4 w-4 accent-blue-600" />
+                {label("settings.showHelpBubble", "Show Help bubble in this browser")}
+              </label>
             </div>
             {preferencesMessage && <p className={`mt-4 text-sm ${/failed|valid/i.test(preferencesMessage) ? "text-rose-600" : "text-emerald-600"}`}>{preferencesMessage}</p>}
           </div>

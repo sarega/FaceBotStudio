@@ -19,6 +19,75 @@ test("paid deadline supports timed holds, optional caps and a shared fixed cutof
   assert.equal(resolvePaidDeadline({ hold_minutes: 30, cutoff_ms: cutoff, deadline_mode: "fixed" }, cutoff + minute), cutoff);
 });
 
+test("uploaded slips are queued once and retain OCR separately from verified payment", async () => {
+  process.env.PAID_PROOF_ENCRYPTION_KEY = "01".repeat(32);
+  const directory = mkdtempSync(join(tmpdir(), "facebot-auto-slip-"));
+  const file = join(directory, "test.db");
+  const db = new SqliteAppDatabase(file);
+  const raw = new Database(file);
+  try {
+    await db.initialize();
+    const organizationId = "org_default";
+    const event = await db.createEvent({ name: "Automatic slips", organizer_id: organizationId });
+    await db.updateEvent(event.id, { status: "active" });
+    const buyer = await db.createCustomerAccount({
+      email: "scan@example.com", normalized_email: "scan@example.com", password_hash: "fixture",
+      first_name: "Slip", last_name: "Buyer", phone: "", normalized_phone: "",
+      accepted_terms_at: new Date(), accepted_privacy_at: new Date(),
+    });
+    const paid = await db.savePaidSettings(event.id, {
+      organizationId, version: 0, capacity: 5, holdMinutes: 15, cutoffMs: null, published: true,
+      paymentMode: "external_manual", categories: [{ id: "adult", label: "Adult", unitMinor: 25000, quota: null }],
+    });
+    const booking = await db.createPaidBooking({
+      eventId: event.id, customerId: buyer.id, key: "booking", pricingVersion: Number(paid.version),
+      contact: { name: "Slip Buyer" }, attendees: [{ categoryId: "adult", firstName: "Slip", lastName: "Buyer" }],
+    });
+    const upload = {
+      eventId: event.id, bookingId: booking.id, customerId: buyer.id, key: "proof", version: 1,
+      method: "bank_transfer" as const, claimedMinor: null, claimedTransferMs: null, reference: null,
+      mime: "image/png" as const, content: Buffer.from("fixture slip"),
+    };
+    const receipt = await db.submitPaidProof(upload);
+    assert.deepEqual(await db.submitPaidProof(upload), receipt);
+    const target = { eventId: event.id, bookingId: booking.id, attemptId: receipt.attempt_id };
+    assert.deepEqual(await db.listPendingPaidSlipScans(), [target]);
+    assert.equal(await db.claimPaidSlipScan(target, false, "wrong-org"), undefined);
+    const [first, concurrent] = await Promise.all([db.claimPaidSlipScan(target), db.claimPaidSlipScan(target)]);
+    assert.ok(first?.token);
+    assert.equal(concurrent?.token, undefined);
+    assert.equal(concurrent?.scan.status, "running");
+    raw.prepare("UPDATE paid_slip_scans SET updated_ms=0 WHERE attempt_id=?").run(target.attemptId);
+    assert.deepEqual(await db.listPendingPaidSlipScans(), [target]);
+    const resumed = await db.claimPaidSlipScan(target);
+    assert.ok(resumed?.token);
+    assert.notEqual(resumed.token, first.token);
+    assert.equal(await db.finishPaidSlipScan(target, first.token, null), undefined);
+    assert.equal((await db.finishPaidSlipScan(target, resumed.token, null))?.status, "failed");
+    assert.equal((await db.claimPaidSlipScan(target))?.token, undefined);
+    const retried = await db.claimPaidSlipScan(target, true);
+    assert.ok(retried?.token);
+    const scan = { amountMinor: 24000, transferMs: Date.now() - 10_000, payerName: "Slip Buyer" };
+    assert.deepEqual(await db.finishPaidSlipScan(target, retried.token, scan), { status: "done", ...scan });
+    assert.equal((await db.claimPaidSlipScan(target, true))?.token, undefined);
+    const [review] = await db.listPaidReviewQueue(event.id, organizationId, 0);
+    assert.equal(review.version, receipt.version);
+    assert.equal(review.payment_state, "proof_submitted");
+    assert.deepEqual((review.proofs as { scan: unknown }[])[0]?.scan, { status: "done", ...scan });
+    assert.deepEqual(raw.prepare("SELECT observed_minor, observed_transfer_ms FROM paid_payment_attempts WHERE id=?").get(target.attemptId),
+      { observed_minor: null, observed_transfer_ms: null });
+
+    raw.prepare("DELETE FROM paid_slip_scans WHERE attempt_id=?").run(target.attemptId);
+    assert.deepEqual(await db.listPendingPaidSlipScans(), []);
+    const legacy = await db.claimPaidSlipScan(target, false, organizationId);
+    assert.ok(legacy?.token, "opening older pending evidence starts its first scan");
+  } finally {
+    raw.close();
+    await db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("the review queue orders slip submissions before pagination in both directions", async () => {
   process.env.PAID_PROOF_ENCRYPTION_KEY = "01".repeat(32);
   const directory = mkdtempSync(join(tmpdir(), "facebot-review-"));

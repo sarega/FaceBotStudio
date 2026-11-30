@@ -822,6 +822,7 @@ export function* submitPaidProof(input: PaidProofInput): PaidCommand<PaidProofRe
     "INSERT INTO paid_proofs (id,attempt_id,mime,byte_length,content,checksum,uploader_id,created_ms) VALUES (?,?,?,?,?,?,?,?)",
     randomUUID(),attemptId,mime,content.length,encrypted,checksum,bookingCustomerId,now,
   );
+  yield query("INSERT INTO paid_slip_scans (attempt_id,status,updated_ms) VALUES (?,'queued',?)", attemptId, now);
   yield query(
     "UPDATE paid_bookings SET state=?,payment_state=?,updated_ms=?,version=version+1 WHERE event_id=? AND id=?",
     supplemental ? "confirmed" : "verification_pending", supplemental ? "verified" : "proof_submitted", now,eventId,bookingId,
@@ -845,6 +846,52 @@ export function* readPaidProof(eventId: string, bookingId: string, attemptId: st
   );
   if (!proof || typeof proof.mime !== "string" || !Buffer.isBuffer(proof.content)) return undefined;
   return { mime: proof.mime, content: decryptPaidProof(proof.content, JSON.stringify([eventId, bookingId, attemptId, proof.mime])) };
+}
+
+export type PaidSlipScanTarget = { eventId: string; bookingId: string; attemptId: string };
+export type PaidSlipScan = { status: "queued" | "running" | "done" | "failed"; amountMinor: number | null; transferMs: number | null; payerName: string | null };
+export const PAID_SLIP_SCAN_LEASE_MS = 90_000;
+export const pendingPaidSlipScansSql = `SELECT a.event_id AS "eventId",a.booking_id AS "bookingId",a.id AS "attemptId"
+  FROM paid_slip_scans s JOIN paid_payment_attempts a ON a.id=s.attempt_id JOIN paid_proofs p ON p.attempt_id=s.attempt_id
+  WHERE p.deleted_ms IS NULL AND a.status IN ('proof_submitted','exception')
+    AND (s.status='queued' OR (s.status='running' AND s.updated_ms<=?))
+  ORDER BY s.updated_ms,s.attempt_id LIMIT 4`;
+
+function paidSlipScan(row: PaidRow): PaidSlipScan {
+  return { status: row.status as PaidSlipScan["status"],
+    amountMinor: row.amount_minor == null ? null : Number(row.amount_minor),
+    transferMs: row.transfer_ms == null ? null : Number(row.transfer_ms),
+    payerName: typeof row.payer_name === "string" ? row.payer_name : null };
+}
+
+export function* claimPaidSlipScan(target: PaidSlipScanTarget, retry: boolean): PaidCommand<{ scan: PaidSlipScan; token?: string } | undefined> {
+  const { eventId, bookingId, attemptId } = target;
+  const [available] = yield query(`SELECT a.status FROM paid_payment_attempts a JOIN paid_proofs p ON p.attempt_id=a.id
+    WHERE a.event_id=? AND a.booking_id=? AND a.id=? AND p.deleted_ms IS NULL`, eventId, bookingId, attemptId);
+  if (!available) return undefined;
+  const now = Date.now();
+  if (available.status === "proof_submitted" || available.status === "exception") {
+    yield query("INSERT INTO paid_slip_scans (attempt_id,status,updated_ms) VALUES (?,'queued',?) ON CONFLICT DO NOTHING", attemptId, now);
+    const token = randomUUID();
+    const [claimed] = yield query(`UPDATE paid_slip_scans SET status='running',lease_token=?,updated_ms=?
+      WHERE attempt_id=? AND (status='queued' OR (status='running' AND updated_ms<=?) OR
+        (?=1 AND (status='failed' OR (status='done' AND (amount_minor IS NULL OR transfer_ms IS NULL)))))
+      RETURNING status,amount_minor,transfer_ms,payer_name`, token, now, attemptId, now - PAID_SLIP_SCAN_LEASE_MS, Number(retry));
+    if (claimed) return { scan: paidSlipScan(claimed), token };
+  }
+  const [existing] = yield query("SELECT status,amount_minor,transfer_ms,payer_name FROM paid_slip_scans WHERE attempt_id=?", attemptId);
+  return existing ? { scan: paidSlipScan(existing) } : undefined;
+}
+
+export function* finishPaidSlipScan(target: PaidSlipScanTarget, token: string, result: Omit<PaidSlipScan, "status"> | null): PaidCommand<PaidSlipScan | undefined> {
+  const [saved] = yield query(`UPDATE paid_slip_scans SET status=?,amount_minor=COALESCE(?,amount_minor),transfer_ms=COALESCE(?,transfer_ms),payer_name=COALESCE(?,payer_name),updated_ms=?,lease_token=NULL
+    WHERE attempt_id=? AND status='running' AND lease_token=?
+      AND EXISTS (SELECT 1 FROM paid_proofs p JOIN paid_payment_attempts a ON a.id=p.attempt_id
+        WHERE p.attempt_id=paid_slip_scans.attempt_id AND p.deleted_ms IS NULL AND a.event_id=? AND a.booking_id=?)
+    RETURNING status,amount_minor,transfer_ms,payer_name`,
+  result ? "done" : "failed", result?.amountMinor ?? null, result?.transferMs ?? null, result?.payerName ?? null, Date.now(),
+  target.attemptId, token, target.eventId, target.bookingId);
+  return saved ? paidSlipScan(saved) : undefined;
 }
 
 export interface PaidReviewInput {
@@ -1251,19 +1298,22 @@ export function* listPaidReviewQueue(
   }
   const proofs = yield query(
     `SELECT a.booking_id,a.id AS attempt_id,a.status,a.claimed_minor,a.observed_minor,a.claimed_transfer_ms,a.observed_transfer_ms,p.id AS proof_id,
+       s.status AS scan_status,s.amount_minor AS scan_amount_minor,s.transfer_ms AS scan_transfer_ms,s.payer_name AS scan_payer_name,
        CASE WHEN a.status='verified' AND a.observed_minor IS NULL AND a.reason=?
          AND EXISTS (SELECT 1 FROM paid_verified_proof_checksums c WHERE c.attempt_id=a.id)
          THEN 1 ELSE 0 END AS supporting,
        (SELECT COUNT(*) FROM paid_proofs other JOIN paid_payment_attempts check_attempt ON check_attempt.id=other.attempt_id
         WHERE other.checksum=p.checksum AND other.attempt_id<>a.id AND check_attempt.status<>'rejected') AS matching_proofs
      FROM paid_payment_attempts a JOIN paid_proofs p ON p.attempt_id=a.id
+     LEFT JOIN paid_slip_scans s ON s.attempt_id=a.id
      WHERE a.event_id=? AND a.booking_id IN (${bookingIds.map(() => "?").join(",")})
        AND p.deleted_ms IS NULL ORDER BY a.sequence`,
     supportingProofReason, eventId, ...bookingIds,
   );
   const proofsByBooking = new Map(bookingIds.map(id => [id, [] as PaidRow[]]));
-  for (const { booking_id, ...proof } of proofs) {
+  for (const { booking_id, scan_status, scan_amount_minor, scan_transfer_ms, scan_payer_name, ...proof } of proofs) {
     proofsByBooking.get(String(booking_id))?.push({ ...proof, supporting: Number(proof.supporting) === 1,
+      scan: scan_status ? paidSlipScan({ status: scan_status, amount_minor: scan_amount_minor, transfer_ms: scan_transfer_ms, payer_name: scan_payer_name }) : null,
       claimed_minor: proof.claimed_minor == null ? null : Number(proof.claimed_minor),
       observed_minor: proof.observed_minor == null ? null : Number(proof.observed_minor),
       claimed_transfer_ms:proof.claimed_transfer_ms==null?null:Number(proof.claimed_transfer_ms),observed_transfer_ms:proof.observed_transfer_ms==null?null:Number(proof.observed_transfer_ms),

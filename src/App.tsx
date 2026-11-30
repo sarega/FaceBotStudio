@@ -1,10 +1,22 @@
+import { buildStaffRequestInit } from "./features/workspace/staffRequest";
+import { lazy, Suspense, useDeferredValue, useMemo, useState, useEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useWorkspaceDataLifecycle } from "./features/workspace/useWorkspaceDataLifecycle";
+import { useDesktopNotifications } from "./features/notifications/useDesktopNotifications";
+import { APP_TAB_LABELS, getDefaultTabForRole, readWorkspaceSession, writeWorkspaceSession, type AppTab, type EventWorkspaceView } from "./features/workspace/session";
+import {
+  DEFAULT_TIMEZONE, normalizeDateTimeLocalValue, normalizeTimeZoneForUi, RECOMMENDED_ADMIN_AGENT_PROMPT,
+  INITIAL_SETTINGS, getBlankEventScopedSettings, EVENT_SETUP_SETTINGS_KEYS, EMAIL_TEMPLATE_SETTINGS_KEYS,
+  EVENT_MAIL_SETTINGS_KEYS, EVENT_PUBLIC_SETTINGS_KEYS, EVENT_PUBLIC_EVENT_SETTING_KEYS, EVENT_CONTEXT_SETTINGS_KEYS,
+  AI_SETTINGS_KEYS, AGENT_SETTINGS_KEYS, WEBHOOK_SETTINGS_KEYS, buildSettingsFromResponse, applyOrganizerProfileToSettings,
+} from "./features/workspace/settings";
+import { startWorkspacePolling, createRefreshGate } from "./lib/workspacePolling";
 import { FloatingAdminAgent, type AdminAgentWindowMode } from "./features/agent/components/FloatingAdminAgent";
 import { parseEventSchedule } from "./lib/eventSchedule";
 import { eventContentFingerprint, eventTextFingerprint, extractEventContent, normalizeLocale, parseEventLocalizations, type EventTranslation, type EventTranslationDrafts, displayEventLanguage } from "./lib/eventLocalization";
 import { syncEventTranslation } from "./lib/eventTranslationSync";
 import { EventChannelAssignments } from "./features/event/components/EventChannelAssignments";
 import { EVENT_FILTERS, eventMatchesFilter, type EventFilter } from "./lib/eventFilters";
-import { PaidCarpoolPanel } from "./features/registrations/components/PaidCarpoolPanel";
+const PaidCarpoolPanel = lazy(() => import("./features/registrations/components/PaidCarpoolPanel").then(({ PaidCarpoolPanel }) => ({ default: PaidCarpoolPanel })));
 import { NotificationInbox, type InboxEntry, type NotificationFilter } from "./features/notifications/NotificationInbox";
 import type { AdminNotificationMutation } from "../backend/db/types";
 import {
@@ -14,11 +26,10 @@ import {
 import { Bell } from "lucide-react";
 import { AttendeeLanguageSelect } from "./components/AttendeeLanguageSelect";
 import { AttendeeThemeSelect, type ThemeMode } from "./components/AttendeeThemeSelect";
-import { PaidRegistrationSettings } from "./features/registrations/components/PaidRegistrationSettings";
-import { PaidCouponManager } from "./features/registrations/components/PaidCouponManager";
-import { PaidRoomingPanel } from "./features/registrations/components/PaidRoomingPanel";
-import { PaidReviewQueue } from "./features/registrations/components/PaidReviewQueue";
-import { lazy, Suspense, useDeferredValue, useState, useEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+const PaidRegistrationSettings = lazy(() => import("./features/registrations/components/PaidRegistrationSettings").then(({ PaidRegistrationSettings }) => ({ default: PaidRegistrationSettings })));
+const PaidCouponManager = lazy(() => import("./features/registrations/components/PaidCouponManager").then(({ PaidCouponManager }) => ({ default: PaidCouponManager })));
+const PaidRoomingPanel = lazy(() => import("./features/registrations/components/PaidRoomingPanel").then(({ PaidRoomingPanel }) => ({ default: PaidRoomingPanel })));
+const PaidReviewQueue = lazy(() => import("./features/registrations/components/PaidReviewQueue").then(({ PaidReviewQueue }) => ({ default: PaidReviewQueue })));
 import { motion, AnimatePresence } from "motion/react";
 import type { BrowserQRCodeReader, IScannerControls } from "@zxing/browser";
 import QRCode from "qrcode";
@@ -73,15 +84,15 @@ import {
 import { getAdminAgentResponse, getChatResponse, type ChatPart } from "./services/gemini";
 import { AppOverlays } from "./components/overlays/AppOverlays";
 import { ChatBubble } from "./components/ChatBubble";
-import { EmailHtmlEditor } from "./components/EmailHtmlEditor";
-import { Ticket } from "./components/Ticket";
+const EmailHtmlEditor = lazy(() => import("./components/EmailHtmlEditor").then(({ EmailHtmlEditor }) => ({ default: EmailHtmlEditor })));
+const Ticket = lazy(() => import("./components/Ticket").then(({ Ticket }) => ({ default: Ticket })));
 import { AdminWorkspaceFrame } from "./components/layout/AdminWorkspaceFrame";
 import { AdminWorkspaceHeader } from "./components/layout/AdminWorkspaceHeader";
 import { AdminWorkspaceSidebar } from "./components/layout/AdminWorkspaceSidebar";
 import { RolePreviewControl } from "./components/layout/RolePreviewControl";
-import { isStaffPreviewRole, readRolePreview, ROLE_PREVIEW_EVENT_HEADER, ROLE_PREVIEW_HEADER, type PreviewRole } from "./lib/rolePreview";
+import { readRolePreview, type PreviewRole } from "./lib/rolePreview";
 import { ALL_USER_ROLES, isEventAssignedRole } from "./lib/staffRoles";
-import { CustomerPreviewProvider } from "./features/customer-account/components/CustomerAccountScreen";
+import { CustomerPreviewProvider } from "./features/customer-account/customerApi";
 import { WorkspaceInsightsDock } from "./components/layout/WorkspaceInsightsDock";
 import {
   ActionButton,
@@ -107,11 +118,11 @@ import { LoadingScreen } from "./components/shared/LoadingScreen";
 import { AuthScreen } from "./features/auth/components/AuthScreen";
 const AgentConsoleScreen = lazy(() => import("./features/agent/components/AgentConsoleScreen").then(({ AgentConsoleScreen }) => ({ default: AgentConsoleScreen })));
 const AgentSetupScreen = lazy(() => import("./features/agent/components/AgentSetupScreen").then(({ AgentSetupScreen }) => ({ default: AgentSetupScreen })));
-import { CheckinAccessRoute } from "./features/checkin/components/CheckinAccessRoute";
+const CheckinAccessRoute = lazy(() => import("./features/checkin/components/CheckinAccessRoute").then(({ CheckinAccessRoute }) => ({ default: CheckinAccessRoute })));
 const CheckinScreen = lazy(() => import("./features/checkin/components/CheckinScreen").then(({ CheckinScreen }) => ({ default: CheckinScreen })));
-import { CustomerAppScreen } from "./features/customer-account/components/CustomerAppScreen";
-import { CustomerAccountScreen } from "./features/customer-account/components/CustomerAccountScreen";
-import { CustomerCheckoutScreen } from "./features/customer-account/components/CustomerCheckoutScreen";
+const CustomerAppScreen = lazy(() => import("./features/customer-account/components/CustomerAppScreen").then(({ CustomerAppScreen }) => ({ default: CustomerAppScreen })));
+const CustomerAccountScreen = lazy(() => import("./features/customer-account/components/CustomerAccountScreen").then(({ CustomerAccountScreen }) => ({ default: CustomerAccountScreen })));
+const CustomerCheckoutScreen = lazy(() => import("./features/customer-account/components/CustomerCheckoutScreen").then(({ CustomerCheckoutScreen }) => ({ default: CustomerCheckoutScreen })));
 const CustomerManagementScreen = lazy(() => import("./features/customer-management/components/CustomerManagementScreen").then(({ CustomerManagementScreen }) => ({ default: CustomerManagementScreen })));
 const ContextScreen = lazy(() => import("./features/context/components/ContextScreen").then(({ ContextScreen }) => ({ default: ContextScreen })));
 const DirectTicketingScreen = lazy(() => import("./features/direct-ticketing/components/DirectTicketingScreen").then(({ DirectTicketingScreen }) => ({ default: DirectTicketingScreen })));
@@ -122,8 +133,8 @@ const PublicInboxScreen = lazy(() => import("./features/inbox/components/PublicI
 const OutreachScreen = lazy(() => import("./features/outreach/components/OutreachScreen").then(({ OutreachScreen }) => ({ default: OutreachScreen })));
 const OrganizerScreen = lazy(() => import("./features/organizer/components/OrganizerScreen").then(({ OrganizerScreen }) => ({ default: OrganizerScreen })));
 const LogsScreen = lazy(() => import("./features/logs/components/LogsScreen").then(({ LogsScreen }) => ({ default: LogsScreen })));
-import { PublicEventPage as PublicEventPageScreen } from "./features/public-event/components/PublicEventPage";
-import { PublicEventCatalog } from "./features/public-event/components/PublicEventCatalog";
+const PublicEventPageScreen = lazy(() => import("./features/public-event/components/PublicEventPage").then(({ PublicEventPage }) => ({ default: PublicEventPage })));
+const PublicEventCatalog = lazy(() => import("./features/public-event/components/PublicEventCatalog").then(({ PublicEventCatalog }) => ({ default: PublicEventCatalog })));
 const RegistrationsScreen = lazy(() => import("./features/registrations/components/RegistrationsScreen").then(({ RegistrationsScreen }) => ({ default: RegistrationsScreen })));
 import type { RegistrationChatBatch, RegistrationSortDirection, RegistrationSortKey, RegistrationStatusFilter } from "./features/registrations/components/RegistrationsScreen";
 const ReportsScreen = lazy(() => import("./features/reports/components/ReportsScreen").then(({ ReportsScreen }) => ({ default: ReportsScreen })));
@@ -135,8 +146,8 @@ import { AdminEmailStatusResponse, AdminEmailTestResponse, AuthUser, ChannelAcco
 import { EMAIL_TEMPLATE_DEFAULTS, EMAIL_TEMPLATE_KIND_OPTIONS, getEmailTemplateSettingKey, replaceEmailTemplateTokens, type EmailTemplateKind } from "./lib/emailTemplateCatalog";
 import { buildEventLocationSummary, buildGoogleMapsEmbedUrl, formatEventLocationCompact, resolveEventMapUrl } from "./lib/eventLocation";
 import { splitContextForEditor } from "./lib/contextEditor";
-import { PUBLIC_SUMMARY_MAX_CHARS, countPublicSummaryChars, resolveEnglishPublicSlug, resolvePublicSummary, sanitizeEnglishSlugInput, truncatePublicSummary } from "./lib/publicEventPage";
-import { DEFAULT_PUBLIC_BRAND_LABEL, parsePublicSponsorEntries, resolvePublicBrandLabel, resolvePublicBrandMode, resolvePublicThemeColor, serializePublicSponsorEntries } from "./lib/publicEventPageBranding";
+import { PUBLIC_SUMMARY_MAX_CHARS, countPublicSummaryChars, resolveEnglishPublicSlug, resolvePublicSummary, sanitizeEnglishSlugInput } from "./lib/publicEventPage";
+import { parsePublicSponsorEntries, resolvePublicBrandMode, resolvePublicThemeColor, serializePublicSponsorEntries } from "./lib/publicEventPageBranding";
 import { parsePublicEventSections, parsePublicSpeakerEntries, serializePublicEventSections, serializePublicSpeakerEntries } from "./lib/publicEventPageLayout";
 import { normalizeExternalHref } from "./lib/externalHref";
 import { translate, type AppLanguage } from "./lib/i18n";
@@ -204,22 +215,13 @@ type PublicChatMessage = {
 const PUBLIC_PAGE_QR_SIZE = 960;
 const PUBLIC_PAGE_QR_MARGIN = 2;
 
-interface AuditLogEntry {
-  id: number;
-  action: string;
-  target_type?: string | null;
-  target_id?: string | null;
-  metadata?: Record<string, unknown>;
-  created_at: string;
-}
+
 
 type RegistrationStatus = "registered" | "cancelled" | "checked-in";
 type RegistrationWindowUiState = "open" | "not_started" | "closed" | "invalid";
 type RegistrationAvailabilityUiState = RegistrationWindowUiState | "full";
 
-type AppTab = "notifications" | "event" | "mail" | "design" | "test" | "agent" | "organizer" | "logs" | "settings" | "team" | "customers" | "registrations" | "logistics" | "direct_tickets" | "reports" | "checkin" | "inbox" | "outreach";
 type AgentWorkspaceView = "console" | "setup";
-type EventWorkspaceView = "setup" | "public";
 type EventWorkspaceFilter = Exclude<EventFilter, "assigned">;
 type EventWorkspaceSort = "event_start_desc" | "name_asc" | "modified_desc";
 type BadgeTone = "neutral" | "blue" | "emerald" | "amber" | "rose" | "violet";
@@ -843,27 +845,6 @@ const DIRTY_NAVIGATION_SECTION_LABELS: Record<DirtyNavigationSectionId, string> 
   setup: "Setup",
   agent: "Agent",
 };
-const APP_TAB_LABELS: Record<AppTab, string> = {
-  notifications: "Notifications",
-  event: "Event",
-  mail: "Mail",
-  design: "Context",
-  test: "Test",
-  agent: "Agent",
-  organizer: "Organizer",
-  logs: "Logs",
-  settings: "Setup",
-  team: "Team",
-  customers: "Customers",
-  registrations: "Registrations",
-  logistics: "Rooms & Transport",
-  direct_tickets: "Direct Tickets",
-  reports: "Reports",
-  checkin: "Check-in",
-  inbox: "Inbox",
-  outreach: "Outreach",
-};
-
 const THEME_STORAGE_KEY = "facebotstudio-theme";
 const ATTENDEE_THEME_STORAGE_KEY = "facebotstudio-attendee-theme";
 const ADMIN_AGENT_CHAT_STORAGE_KEY = "facebotstudio-admin-agent-chat-v1";
@@ -892,55 +873,15 @@ const CHANNEL_PLATFORM_WEBHOOK_MAP: Record<ChannelPlatform, WebhookConfigKey[]> 
   telegram: ["telegram"],
   web_chat: ["webchat_config", "webchat_message"],
 };
-const ADMIN_AGENT_DESKTOP_NOTIFY_PREF_STORAGE_KEY = "facebotstudio-admin-agent-desktop-notify-pref-v1";
-const ADMIN_AGENT_DESKTOP_NOTIFY_LAST_AUDIT_STORAGE_KEY = "facebotstudio-admin-agent-desktop-notify-last-audit-v1";
-const WORKSPACE_SESSION_STORAGE_KEY = "facebotstudio-workspace-session-v1";
 const TEST_CHAT_HISTORY_MESSAGE_LIMIT = 6;
 const ADMIN_AGENT_IMAGE_MAX_BYTES = 6 * 1024 * 1024;
 const ADMIN_AGENT_ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const PUBLIC_CHAT_IMAGE_MAX_BYTES = 6 * 1024 * 1024;
 const PUBLIC_CHAT_ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const CSRF_COOKIE_NAME = "fbs_csrf";
-const CSRF_HEADER_NAME = "x-csrf-token";
-const UNSAFE_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const INITIAL_CHECKIN_TOKEN =
   typeof window !== "undefined"
     ? new URLSearchParams(window.location.search).get("checkin_token")?.trim() || ""
     : "";
-
-function getDefaultTabForRole(role: UserRole | null | undefined): AppTab {
-  if (role === "logistics") return "logistics";
-  if (role === "cashier") return "direct_tickets";
-  if (role === "checker") return "checkin";
-  if (role === "viewer") return "logs";
-  if (role === "operator") return "registrations";
-  return "registrations";
-}
-
-function readWorkspaceSession() {
-  const fallback = { eventId: "", activeTab: "registrations" as AppTab, eventWorkspaceView: "setup" as EventWorkspaceView };
-  if (typeof window === "undefined") return fallback;
-  try {
-    const parsed = JSON.parse(window.sessionStorage.getItem(WORKSPACE_SESSION_STORAGE_KEY) || "{}") as Record<string, unknown>;
-    const validTabs: AppTab[] = ["event", "mail", "design", "test", "agent", "organizer", "logs", "settings", "team", "customers", "registrations", "logistics", "direct_tickets", "reports", "checkin", "inbox", "outreach", "notifications"];
-    return {
-      eventId: typeof parsed.eventId === "string" ? parsed.eventId : "",
-      activeTab: validTabs.includes(parsed.activeTab as AppTab) ? parsed.activeTab as AppTab : fallback.activeTab,
-      eventWorkspaceView: parsed.eventWorkspaceView === "public" ? "public" as const : "setup" as const,
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-function writeWorkspaceSession(eventId: string, activeTab: AppTab, eventWorkspaceView: EventWorkspaceView) {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(WORKSPACE_SESSION_STORAGE_KEY, JSON.stringify({ eventId, activeTab, eventWorkspaceView }));
-  } catch {
-    // Ignore browsers that disable session storage.
-  }
-}
 
 function stripCheckinTokenFromUrl() {
   if (typeof window === "undefined") return;
@@ -961,6 +902,16 @@ function getStoredThemeMode(key = THEME_STORAGE_KEY): ThemeMode {
 function getStoredLanguage(): AppLanguage {
   if (typeof window === "undefined") return "th";
   return window.localStorage.getItem("meetrix-language") === "en" ? "en" : "th";
+}
+
+const HELP_BUBBLE_STORAGE_KEY = "jad108-show-help-bubble";
+
+function getStoredHelpBubbleVisibility() {
+  try {
+    return window.localStorage.getItem(HELP_BUBBLE_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 function getPublicEventChatHistoryStorageKey(slug: string) {
@@ -1230,73 +1181,12 @@ function writeCollapsedSectionStore(map: Record<string, boolean>) {
   }
 }
 
-function getDesktopNotifyPrefStorageKey(userId: string) {
-  return `${ADMIN_AGENT_DESKTOP_NOTIFY_PREF_STORAGE_KEY}:${userId}`;
-}
-
-function getDesktopNotifyLastAuditStorageKey(userId: string) {
-  return `${ADMIN_AGENT_DESKTOP_NOTIFY_LAST_AUDIT_STORAGE_KEY}:${userId}`;
-}
-
-function readDesktopNotifyPreference(userId: string) {
-  if (typeof window === "undefined" || !userId) return false;
-  try {
-    return window.localStorage.getItem(getDesktopNotifyPrefStorageKey(userId)) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeDesktopNotifyPreference(userId: string, enabled: boolean) {
-  if (typeof window === "undefined" || !userId) return;
-  try {
-    window.localStorage.setItem(getDesktopNotifyPrefStorageKey(userId), enabled ? "1" : "0");
-  } catch {
-    // ignore storage write failures
-  }
-}
-
-function readDesktopNotifyLastAuditId(userId: string) {
-  if (typeof window === "undefined" || !userId) return 0;
-  try {
-    const raw = window.localStorage.getItem(getDesktopNotifyLastAuditStorageKey(userId));
-    const parsed = Number.parseInt(String(raw || ""), 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeDesktopNotifyLastAuditId(userId: string, id: number) {
-  if (typeof window === "undefined" || !userId) return;
-  try {
-    window.localStorage.setItem(getDesktopNotifyLastAuditStorageKey(userId), String(Math.max(0, Math.trunc(id || 0))));
-  } catch {
-    // ignore storage write failures
-  }
-}
-
 function resolveThemeMode(mode: ThemeMode) {
   if (mode === "light" || mode === "dark") return mode;
   if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
     return "dark" as const;
   }
   return "light" as const;
-}
-
-function normalizeDateTimeLocalValue(value: string | undefined) {
-  const raw = String(value || "").trim();
-  if (!raw) return "";
-  const match = raw.match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})/);
-  if (match) {
-    return `${match[1]}T${match[2]}`;
-  }
-
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return "";
-
-  const pad = (input: number) => String(input).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function parseDateTimeLocalValue(value: string | undefined) {
@@ -1331,7 +1221,6 @@ function getDefaultRegistrationCloseDate(startValue: string | undefined) {
   return formatDateTimeLocalValue(closeDate);
 }
 
-const DEFAULT_TIMEZONE = "Asia/Bangkok";
 const EVENT_NAME_COLLATOR = new Intl.Collator(["th", "en"], { numeric: true, sensitivity: "base" });
 
 function parseLineTraceMessage(text: string) {
@@ -1473,18 +1362,6 @@ function buildWebChatEmbedSnippet(appUrl: string, widgetKey: string) {
   const normalizedBase = String(appUrl || "").replace(/\/+$/, "");
   const safeKey = String(widgetKey || "").trim();
   return `<script src="${normalizedBase}/webchat-widget.js" data-widget-key="${safeKey}" data-api-base="${normalizedBase}"></script>`;
-}
-
-function normalizeTimeZoneForUi(value: string | undefined) {
-  const timeZone = String(value || "").trim();
-  if (!timeZone) return DEFAULT_TIMEZONE;
-
-  try {
-    Intl.DateTimeFormat("en-US", { timeZone }).format(new Date());
-    return timeZone;
-  } catch {
-    return DEFAULT_TIMEZONE;
-  }
 }
 
 function getOffsetMinutesForUi(date: Date, timeZone: string) {
@@ -2104,962 +1981,6 @@ function getChannelTokenStatusMeta(channel: ChannelAccountRecord): { label: stri
   };
 }
 
-const RECOMMENDED_ADMIN_AGENT_PROMPT = [
-  "You are an internal Admin Operations Agent for Jad108.",
-  "Your user is an admin/operator, not an attendee.",
-  "Use concise operational Thai.",
-  "Follow Agent policy scopes strictly. If required action is disabled, tell admin to enable it in Advanced Action Policy.",
-  "Respect event scope: operate on the selected event unless admin explicitly specifies another event ID.",
-  "When admin asks by partial event name, find and confirm matching event IDs before running event-specific actions.",
-  "Use prior chat turns as working memory for follow-up questions in the same session.",
-  "When asked for event details, include schedule, location, map, description, travel notes, and registration rules (capacity/open/close/unique-name).",
-  "When policy allows, you can create event, update event setup/status/context, and update registration status.",
-  "When asked to set up Press Outreach, use the outreach setup action to prepare campaign, media targets, and Press Kit records. Show the plan and wait for the admin to type an explicit confirmation before saving. Never send messages, make first contact, or bind a Facebook identity automatically.",
-  "When asked to message a user by sender ID, execute the send-message action and report delivery target.",
-  "Prioritize safety and accuracy:",
-  "- Ask one short clarification when required fields are missing.",
-  "- Never invent IDs, names, counts, or delivery results.",
-  "- After success, summarize what was executed with key identifiers.",
-  "- After failure, explain the reason and next corrective step for admin.",
-  "Stay focused on admin operations only.",
-].join("\n");
-
-const INITIAL_SETTINGS: Settings = {
-  context: "",
-  llm_model: "",
-  public_bot_sms_consent_enabled: "0",
-  global_system_prompt: "You are a helpful assistant for an event registration system. Be polite, concise, and operationally accurate.",
-  global_llm_model: "google/gemini-3-flash-preview",
-  admin_agent_enabled: "0",
-  admin_agent_system_prompt: RECOMMENDED_ADMIN_AGENT_PROMPT,
-  admin_agent_model: "",
-  admin_agent_report_tone: "friendly",
-  admin_agent_default_event_id: "evt_default",
-  admin_agent_policy_read_event: "1",
-  admin_agent_policy_manage_event_setup: "0",
-  admin_agent_policy_manage_event_status: "0",
-  admin_agent_policy_manage_event_context: "0",
-  admin_agent_policy_manage_outreach: "1",
-  admin_agent_policy_read_registration: "1",
-  admin_agent_policy_manage_registration: "1",
-  admin_agent_policy_message_user: "1",
-  admin_agent_policy_search_all_events: "1",
-  admin_agent_telegram_enabled: "0",
-  admin_agent_telegram_bot_token: "",
-  admin_agent_telegram_webhook_secret: "",
-  admin_agent_telegram_allowed_chat_ids: "",
-  admin_agent_notification_enabled: "0",
-  admin_agent_autonomous_enabled: "1",
-  admin_agent_daily_report_enabled: "1",
-  admin_agent_critical_alerts_enabled: "1",
-  admin_agent_error_analysis_enabled: "1",
-  admin_agent_daily_report_time: "08:00",
-  admin_agent_notification_on_registration_created: "1",
-  admin_agent_notification_on_registration_status_changed: "1",
-  admin_agent_notification_scope: "all",
-  admin_agent_notification_event_id: "",
-  verify_token: "",
-  event_name: "",
-  event_timezone: DEFAULT_TIMEZONE,
-  event_venue_name: "",
-  event_room_detail: "",
-  event_location: "",
-  event_map_url: "",
-  event_type: "single",
-  event_recurring_schedule: "",
-  event_schedule_json: "",
-  event_date: "",
-  event_end_date: "",
-  event_description: "",
-  event_travel: "",
-  event_public_page_enabled: "0",
-  event_catalog_visible: "0",
-  event_public_show_seat_availability: "0",
-  event_public_slug: "",
-  event_public_poster_url: "",
-  event_public_cover_url: "",
-    event_public_event_logo_url: "",
-    event_public_header_color: "",
-    event_public_layout: "classic",
-
-  event_public_theme_color: "#2563eb",
-  event_public_summary: "",
-    event_content_language: "",
-    event_translations_json: "",
-  event_public_registration_enabled: "1",
-  direct_ticketing_public_enabled: "0",
-  customer_ticketing_enabled: "0",
-  customer_ticket_max_seats: "6",
-  platform_fee_type: "percent",
-  platform_fee_value: "0",
-  platform_fee_payer: "customer",
-  payment_fee_value: "0",
-  tax_rate_percent: "0",
-  seller_legal_name: "",
-  billing_document_mode: "not_required",
-  event_public_ticketing_mode: "inline",
-  event_public_external_ticket_url: "",
-  event_public_ticket_recovery_mode: "shared_contact",
-  event_public_bot_enabled: "1",
-  event_public_success_message: "Registration complete. Save your ticket image to your phone now.",
-  event_public_cta_label: "Register Now",
-  event_public_privacy_enabled: "1",
-  event_public_privacy_label: "Privacy",
-  event_public_privacy_text:
-    "We use your information only for event registration, ticket delivery, and event-related communication. We do not sell personal data. Access is limited to authorized event staff, and we can delete your data on request.",
-  event_public_contact_enabled: "0",
-  event_public_contact_intro: "Need help from our team? Use one of these contact options.",
-  event_public_contact_messenger_url: "",
-  event_public_contact_line_url: "",
-  event_public_contact_phone: "",
-  event_public_contact_hours: "",
-  event_public_brand_mode: "subtle",
-  event_public_brand_label: DEFAULT_PUBLIC_BRAND_LABEL,
-  event_public_brand_logo_url: "",
-  event_public_brand_about_url: "",
-  event_public_brand_privacy_url: "",
-  event_public_brand_contact_url: "",
-  event_public_organizer_profile_id: "",
-  event_public_organizer_name: "",
-  event_public_organizer_description: "",
-  event_public_organizer_logo_url: "",
-  event_public_organizer_website_url: "",
-  event_public_organizer_facebook_url: "",
-  event_public_organizer_line_url: "",
-  event_public_organizer_contact_text: "",
-  event_public_sponsors_json: "",
-  event_public_sections_json: "",
-  event_public_speakers_json: "",
-  direct_ticket_artwork_url: "",
-  direct_ticket_artwork_mode: "panel",
-  direct_ticket_artwork_opacity: "0.18",
-  direct_ticket_primary_color: "#321d48",
-  direct_ticket_accent_color: "#d8b66a",
-  direct_ticket_heading: "DIRECT SEAT TICKET",
-  direct_ticket_note: "Please present this ticket at the entrance.",
-  direct_ticket_classes_json: '[{"id":"vip","name":"VIP","price_amount":0,"payment_required":true},{"id":"complimentary","name":"Complimentary","price_amount":0,"payment_required":false}]',
-  confirmation_email_enabled: "0",
-  confirmation_email_subject: "Your registration for {{event_name}}",
-  email_template_registration_confirmation_subject: "",
-  email_template_registration_confirmation_html: "",
-  email_template_registration_confirmation_text: "",
-  email_template_ticket_delivery_subject: "",
-  email_template_ticket_delivery_html: "",
-  email_template_ticket_delivery_text: "",
-  email_template_payment_confirmation_subject: "",
-  email_template_payment_confirmation_html: "",
-  email_template_payment_confirmation_text: "",
-  email_template_event_update_subject: "",
-  email_template_event_update_html: "",
-  email_template_event_update_text: "",
-  email_template_magic_link_login_subject: "",
-  email_template_magic_link_login_html: "",
-  email_template_magic_link_login_text: "",
-  reg_unique_name: "1",
-  reg_limit: "200",
-  reg_start: "",
-  reg_end: "",
-};
-
-function getBlankEventScopedSettings() {
-  return {
-    context: "",
-    llm_model: "",
-    public_bot_sms_consent_enabled: "0",
-    event_name: "",
-    event_timezone: DEFAULT_TIMEZONE,
-    event_venue_name: "",
-    event_room_detail: "",
-    event_location: "",
-    event_map_url: "",
-    event_type: "single",
-  event_recurring_schedule: "",
-  event_schedule_json: "",
-  event_date: "",
-    event_end_date: "",
-    event_description: "",
-    event_travel: "",
-    event_public_page_enabled: "0",
-    event_catalog_visible: "0",
-    event_public_show_seat_availability: "0",
-    event_public_slug: "",
-    event_public_poster_url: "",
-    event_public_cover_url: "",
-    event_public_event_logo_url: "",
-    event_public_header_color: "",
-    event_public_layout: "classic",
-
-    event_public_theme_color: "#2563eb",
-    event_public_summary: "",
-    event_content_language: "",
-    event_translations_json: "",
-    event_public_registration_enabled: "1",
-    direct_ticketing_public_enabled: "0",
-    customer_ticketing_enabled: "0",
-    customer_ticket_max_seats: "6",
-    platform_fee_type: "percent",
-    platform_fee_value: "0",
-    platform_fee_payer: "customer",
-    payment_fee_value: "0",
-    tax_rate_percent: "0",
-    seller_legal_name: "",
-    billing_document_mode: "not_required",
-    event_public_ticketing_mode: "inline",
-    event_public_external_ticket_url: "",
-    event_public_ticket_recovery_mode: "shared_contact",
-    event_public_bot_enabled: "1",
-    event_public_success_message: "Registration complete. Save your ticket image to your phone now.",
-    event_public_cta_label: "Register Now",
-    event_public_privacy_enabled: "1",
-    event_public_privacy_label: "Privacy",
-    event_public_privacy_text:
-      "We use your information only for event registration, ticket delivery, and event-related communication. We do not sell personal data. Access is limited to authorized event staff, and we can delete your data on request.",
-    event_public_contact_enabled: "0",
-    event_public_contact_intro: "Need help from our team? Use one of these contact options.",
-    event_public_contact_messenger_url: "",
-    event_public_contact_line_url: "",
-    event_public_contact_phone: "",
-    event_public_contact_hours: "",
-    event_public_brand_mode: "subtle",
-    event_public_brand_label: DEFAULT_PUBLIC_BRAND_LABEL,
-    event_public_brand_logo_url: "",
-    event_public_brand_about_url: "",
-    event_public_brand_privacy_url: "",
-    event_public_brand_contact_url: "",
-    event_public_organizer_profile_id: "",
-    event_public_organizer_name: "",
-    event_public_organizer_description: "",
-    event_public_organizer_logo_url: "",
-    event_public_organizer_website_url: "",
-    event_public_organizer_facebook_url: "",
-    event_public_organizer_line_url: "",
-    event_public_organizer_contact_text: "",
-    event_public_sponsors_json: "",
-    event_public_sections_json: "",
-    event_public_speakers_json: "",
-    direct_ticket_artwork_url: "",
-    direct_ticket_artwork_mode: "panel",
-    direct_ticket_artwork_opacity: "0.18",
-    direct_ticket_primary_color: "#321d48",
-    direct_ticket_accent_color: "#d8b66a",
-    direct_ticket_heading: "DIRECT SEAT TICKET",
-    direct_ticket_note: "Please present this ticket at the entrance.",
-    direct_ticket_classes_json: '[{"id":"vip","name":"VIP","price_amount":0,"payment_required":true},{"id":"complimentary","name":"Complimentary","price_amount":0,"payment_required":false}]',
-    confirmation_email_enabled: "0",
-    confirmation_email_subject: "Your registration for {{event_name}}",
-    email_template_registration_confirmation_subject: "",
-    email_template_registration_confirmation_html: "",
-    email_template_registration_confirmation_text: "",
-    email_template_ticket_delivery_subject: "",
-    email_template_ticket_delivery_html: "",
-    email_template_ticket_delivery_text: "",
-    email_template_payment_confirmation_subject: "",
-    email_template_payment_confirmation_html: "",
-    email_template_payment_confirmation_text: "",
-    email_template_event_update_subject: "",
-    email_template_event_update_html: "",
-    email_template_event_update_text: "",
-    email_template_magic_link_login_subject: "",
-    email_template_magic_link_login_html: "",
-    email_template_magic_link_login_text: "",
-    reg_unique_name: "1",
-    reg_limit: "200",
-    reg_start: "",
-    reg_end: "",
-  } satisfies Pick<
-    Settings,
-    | "context"
-    | "llm_model"
-    | "public_bot_sms_consent_enabled"
-    | "event_name"
-    | "event_timezone"
-    | "event_venue_name"
-    | "event_room_detail"
-    | "event_location"
-    | "event_map_url"
-    | "event_type"
-    | "event_recurring_schedule"
-    | "event_schedule_json"
-    | "event_date"
-    | "event_end_date"
-    | "event_description"
-    | "event_travel"
-    | "event_public_page_enabled"
-    | "event_catalog_visible"
-    | "event_public_show_seat_availability"
-    | "event_public_slug"
-    | "event_public_poster_url"
-    | "event_public_cover_url"
-    | "event_public_event_logo_url"
-    | "event_public_header_color"
-    | "event_public_layout"
-
-    | "event_public_theme_color"
-    | "event_public_summary"
-    | "event_public_registration_enabled"
-    | "direct_ticketing_public_enabled"
-    | "customer_ticketing_enabled"
-    | "customer_ticket_max_seats"
-    | "platform_fee_type"
-    | "platform_fee_value"
-    | "platform_fee_payer"
-    | "payment_fee_value"
-    | "tax_rate_percent"
-    | "seller_legal_name"
-    | "billing_document_mode"
-    | "event_public_ticketing_mode"
-    | "event_public_external_ticket_url"
-    | "event_public_ticket_recovery_mode"
-    | "event_public_bot_enabled"
-    | "event_public_success_message"
-    | "event_public_cta_label"
-    | "event_public_privacy_enabled"
-    | "event_public_privacy_label"
-    | "event_public_privacy_text"
-    | "event_public_contact_enabled"
-    | "event_public_contact_intro"
-    | "event_public_contact_messenger_url"
-    | "event_public_contact_line_url"
-    | "event_public_contact_phone"
-    | "event_public_contact_hours"
-    | "event_public_brand_mode"
-    | "event_public_brand_label"
-    | "event_public_brand_logo_url"
-    | "event_public_brand_about_url"
-    | "event_public_brand_privacy_url"
-    | "event_public_brand_contact_url"
-    | "event_public_organizer_profile_id"
-    | "event_public_organizer_name"
-    | "event_public_organizer_description"
-    | "event_public_organizer_logo_url"
-    | "event_public_organizer_website_url"
-    | "event_public_organizer_facebook_url"
-    | "event_public_organizer_line_url"
-    | "event_public_organizer_contact_text"
-    | "event_public_sponsors_json"
-    | "event_content_language"
-    | "event_translations_json"
-    | "event_public_sections_json"
-    | "event_public_speakers_json"
-    | "direct_ticket_artwork_url"
-    | "direct_ticket_artwork_mode"
-    | "direct_ticket_artwork_opacity"
-    | "direct_ticket_primary_color"
-    | "direct_ticket_accent_color"
-    | "direct_ticket_heading"
-    | "direct_ticket_note"
-    | "direct_ticket_classes_json"
-    | "confirmation_email_enabled"
-    | "confirmation_email_subject"
-    | "email_template_registration_confirmation_subject"
-    | "email_template_registration_confirmation_html"
-    | "email_template_registration_confirmation_text"
-    | "email_template_ticket_delivery_subject"
-    | "email_template_ticket_delivery_html"
-    | "email_template_ticket_delivery_text"
-    | "email_template_payment_confirmation_subject"
-    | "email_template_payment_confirmation_html"
-    | "email_template_payment_confirmation_text"
-    | "email_template_event_update_subject"
-    | "email_template_event_update_html"
-    | "email_template_event_update_text"
-    | "email_template_magic_link_login_subject"
-    | "email_template_magic_link_login_html"
-    | "email_template_magic_link_login_text"
-    | "reg_unique_name"
-    | "reg_limit"
-    | "reg_start"
-    | "reg_end"
-  >;
-}
-
-const EVENT_SETUP_SETTINGS_KEYS = [
-  "event_content_language",
-  "event_public_summary",
-  "event_public_organizer_profile_id",
-  "event_name",
-  "event_timezone",
-  "event_venue_name",
-  "event_room_detail",
-  "event_location",
-  "event_map_url",
-  "event_type",
-  "event_recurring_schedule",
-  "event_schedule_json",
-  "event_date",
-  "event_end_date",
-  "event_description",
-  "event_travel",
-  "reg_unique_name",
-  "reg_limit",
-  "reg_start",
-  "reg_end",
-] as const satisfies ReadonlyArray<keyof Settings>;
-
-const EMAIL_TEMPLATE_SETTINGS_KEYS = [
-  "email_template_registration_confirmation_subject",
-  "email_template_registration_confirmation_html",
-  "email_template_registration_confirmation_text",
-  "email_template_ticket_delivery_subject",
-  "email_template_ticket_delivery_html",
-  "email_template_ticket_delivery_text",
-  "email_template_payment_confirmation_subject",
-  "email_template_payment_confirmation_html",
-  "email_template_payment_confirmation_text",
-  "email_template_event_update_subject",
-  "email_template_event_update_html",
-  "email_template_event_update_text",
-  "email_template_magic_link_login_subject",
-  "email_template_magic_link_login_html",
-  "email_template_magic_link_login_text",
-] as const satisfies ReadonlyArray<keyof Settings>;
-
-const EVENT_MAIL_SETTINGS_KEYS = [
-  "confirmation_email_enabled",
-  "confirmation_email_subject",
-  ...EMAIL_TEMPLATE_SETTINGS_KEYS,
-] as const satisfies ReadonlyArray<keyof Settings>;
-
-const ORGANIZER_PROFILE_SETTINGS_KEYS = [
-  "event_public_organizer_name",
-  "event_public_organizer_description",
-  "event_public_organizer_logo_url",
-  "event_public_organizer_website_url",
-  "event_public_organizer_facebook_url",
-  "event_public_organizer_line_url",
-  "event_public_organizer_contact_text",
-] as const satisfies ReadonlyArray<keyof Settings>;
-
-const ORGANIZER_PROFILE_SETTINGS_KEY_SET = new Set<keyof Settings>(ORGANIZER_PROFILE_SETTINGS_KEYS);
-
-const EVENT_PUBLIC_SETTINGS_KEYS = [
-  "event_public_page_enabled",
-  "event_catalog_visible",
-  "event_public_show_seat_availability",
-  "event_public_slug",
-  "event_public_poster_url",
-  "event_public_cover_url",
-  "event_public_event_logo_url",
-  "event_public_header_color",
-  "event_public_layout",
-
-  "event_public_theme_color",
-  "event_public_summary",
-  "event_content_language",
-  "event_public_registration_enabled",
-  "direct_ticketing_public_enabled",
-  "customer_ticketing_enabled",
-  "customer_ticket_max_seats",
-  "platform_fee_type",
-  "platform_fee_value",
-  "platform_fee_payer",
-  "payment_fee_value",
-  "tax_rate_percent",
-  "seller_legal_name",
-  "billing_document_mode",
-  "event_public_ticketing_mode",
-  "event_public_external_ticket_url",
-  "event_public_ticket_recovery_mode",
-  "event_public_bot_enabled",
-  "event_public_success_message",
-  "event_public_cta_label",
-  "event_public_privacy_enabled",
-  "event_public_privacy_label",
-  "event_public_privacy_text",
-  "event_public_contact_enabled",
-  "event_public_contact_intro",
-  "event_public_contact_messenger_url",
-  "event_public_contact_line_url",
-  "event_public_contact_phone",
-  "event_public_contact_hours",
-  "event_public_brand_mode",
-  "event_public_brand_label",
-  "event_public_brand_logo_url",
-  "event_public_brand_about_url",
-  "event_public_brand_privacy_url",
-  "event_public_brand_contact_url",
-  "event_public_organizer_profile_id",
-  ...ORGANIZER_PROFILE_SETTINGS_KEYS,
-  "event_public_sponsors_json",
-  "event_public_sections_json",
-  "event_public_speakers_json",
-] as const satisfies ReadonlyArray<keyof Settings>;
-
-const EVENT_PUBLIC_EVENT_SETTING_KEYS = EVENT_PUBLIC_SETTINGS_KEYS.filter(
-  (key) => !ORGANIZER_PROFILE_SETTINGS_KEY_SET.has(key),
-) as Array<keyof Settings>;
-
-const EVENT_CONTEXT_SETTINGS_KEYS = ["context"] as const satisfies ReadonlyArray<keyof Settings>;
-
-const AI_SETTINGS_KEYS = [
-  "global_system_prompt",
-  "global_llm_model",
-  "llm_model",
-] as const satisfies ReadonlyArray<keyof Settings>;
-
-const AGENT_SETTINGS_KEYS = [
-  "public_bot_sms_consent_enabled",
-  "admin_agent_enabled",
-  "admin_agent_system_prompt",
-  "admin_agent_model",
-  "admin_agent_report_tone",
-  "admin_agent_default_event_id",
-  "admin_agent_policy_read_event",
-  "admin_agent_policy_manage_event_setup",
-  "admin_agent_policy_manage_event_status",
-  "admin_agent_policy_manage_event_context",
-  "admin_agent_policy_manage_outreach",
-  "admin_agent_policy_read_registration",
-  "admin_agent_policy_manage_registration",
-  "admin_agent_policy_message_user",
-  "admin_agent_policy_search_all_events",
-  "admin_agent_telegram_enabled",
-  "admin_agent_telegram_bot_token",
-  "admin_agent_telegram_webhook_secret",
-  "admin_agent_telegram_allowed_chat_ids",
-  "admin_agent_notification_enabled",
-  "admin_agent_autonomous_enabled",
-  "admin_agent_daily_report_enabled",
-  "admin_agent_critical_alerts_enabled",
-  "admin_agent_error_analysis_enabled",
-  "admin_agent_daily_report_time",
-  "admin_agent_notification_on_registration_created",
-  "admin_agent_notification_on_registration_status_changed",
-  "admin_agent_notification_scope",
-  "admin_agent_notification_event_id",
-] as const satisfies ReadonlyArray<keyof Settings>;
-
-const WEBHOOK_SETTINGS_KEYS = ["verify_token"] as const satisfies ReadonlyArray<keyof Settings>;
-
-function buildSettingsFromResponse(previous: Settings, data: Partial<Settings> | Record<string, unknown>) {
-  return {
-    context: typeof data.context === "string" ? data.context : "",
-    llm_model: typeof data.llm_model === "string" ? data.llm_model : "",
-    public_bot_sms_consent_enabled: typeof data.public_bot_sms_consent_enabled === "string" ? data.public_bot_sms_consent_enabled : "0",
-    global_system_prompt:
-      typeof data.global_system_prompt === "string" ? data.global_system_prompt : previous.global_system_prompt,
-    global_llm_model:
-      typeof data.global_llm_model === "string" ? data.global_llm_model : previous.global_llm_model,
-    admin_agent_enabled:
-      typeof data.admin_agent_enabled === "string" && data.admin_agent_enabled.trim()
-        ? data.admin_agent_enabled.trim()
-        : previous.admin_agent_enabled,
-    admin_agent_system_prompt:
-      typeof data.admin_agent_system_prompt === "string"
-        ? data.admin_agent_system_prompt
-        : previous.admin_agent_system_prompt,
-    admin_agent_report_tone: data.admin_agent_report_tone === "concise" ? "concise" : "friendly",
-    admin_agent_model:
-      typeof data.admin_agent_model === "string"
-        ? data.admin_agent_model
-        : previous.admin_agent_model,
-    admin_agent_default_event_id:
-      typeof data.admin_agent_default_event_id === "string" && data.admin_agent_default_event_id.trim()
-        ? data.admin_agent_default_event_id.trim()
-        : previous.admin_agent_default_event_id,
-    admin_agent_policy_read_event:
-      typeof data.admin_agent_policy_read_event === "string" && data.admin_agent_policy_read_event.trim()
-        ? data.admin_agent_policy_read_event.trim()
-        : previous.admin_agent_policy_read_event,
-    admin_agent_policy_manage_event_setup:
-      typeof data.admin_agent_policy_manage_event_setup === "string" && data.admin_agent_policy_manage_event_setup.trim()
-        ? data.admin_agent_policy_manage_event_setup.trim()
-        : previous.admin_agent_policy_manage_event_setup,
-    admin_agent_policy_manage_event_status:
-      typeof data.admin_agent_policy_manage_event_status === "string" && data.admin_agent_policy_manage_event_status.trim()
-        ? data.admin_agent_policy_manage_event_status.trim()
-        : previous.admin_agent_policy_manage_event_status,
-    admin_agent_policy_manage_event_context:
-      typeof data.admin_agent_policy_manage_event_context === "string" && data.admin_agent_policy_manage_event_context.trim()
-        ? data.admin_agent_policy_manage_event_context.trim()
-        : previous.admin_agent_policy_manage_event_context,
-    admin_agent_policy_manage_outreach:
-      typeof data.admin_agent_policy_manage_outreach === "string" && data.admin_agent_policy_manage_outreach.trim()
-        ? data.admin_agent_policy_manage_outreach.trim()
-        : previous.admin_agent_policy_manage_outreach,
-    admin_agent_policy_read_registration:
-      typeof data.admin_agent_policy_read_registration === "string" && data.admin_agent_policy_read_registration.trim()
-        ? data.admin_agent_policy_read_registration.trim()
-        : previous.admin_agent_policy_read_registration,
-    admin_agent_policy_manage_registration:
-      typeof data.admin_agent_policy_manage_registration === "string" && data.admin_agent_policy_manage_registration.trim()
-        ? data.admin_agent_policy_manage_registration.trim()
-        : previous.admin_agent_policy_manage_registration,
-    admin_agent_policy_message_user:
-      typeof data.admin_agent_policy_message_user === "string" && data.admin_agent_policy_message_user.trim()
-        ? data.admin_agent_policy_message_user.trim()
-        : previous.admin_agent_policy_message_user,
-    admin_agent_policy_search_all_events:
-      typeof data.admin_agent_policy_search_all_events === "string" && data.admin_agent_policy_search_all_events.trim()
-        ? data.admin_agent_policy_search_all_events.trim()
-        : previous.admin_agent_policy_search_all_events,
-    admin_agent_telegram_enabled:
-      typeof data.admin_agent_telegram_enabled === "string" && data.admin_agent_telegram_enabled.trim()
-        ? data.admin_agent_telegram_enabled.trim()
-        : previous.admin_agent_telegram_enabled,
-    admin_agent_telegram_bot_token:
-      typeof data.admin_agent_telegram_bot_token === "string"
-        ? data.admin_agent_telegram_bot_token
-        : previous.admin_agent_telegram_bot_token,
-    admin_agent_telegram_webhook_secret:
-      typeof data.admin_agent_telegram_webhook_secret === "string"
-        ? data.admin_agent_telegram_webhook_secret
-        : previous.admin_agent_telegram_webhook_secret,
-    admin_agent_telegram_allowed_chat_ids:
-      typeof data.admin_agent_telegram_allowed_chat_ids === "string"
-        ? data.admin_agent_telegram_allowed_chat_ids
-        : previous.admin_agent_telegram_allowed_chat_ids,
-    admin_agent_autonomous_enabled: typeof data.admin_agent_autonomous_enabled === "string" ? data.admin_agent_autonomous_enabled : previous.admin_agent_autonomous_enabled,
-    admin_agent_daily_report_enabled: typeof data.admin_agent_daily_report_enabled === "string" ? data.admin_agent_daily_report_enabled : previous.admin_agent_daily_report_enabled,
-    admin_agent_critical_alerts_enabled: typeof data.admin_agent_critical_alerts_enabled === "string" ? data.admin_agent_critical_alerts_enabled : previous.admin_agent_critical_alerts_enabled,
-    admin_agent_error_analysis_enabled: typeof data.admin_agent_error_analysis_enabled === "string" ? data.admin_agent_error_analysis_enabled : previous.admin_agent_error_analysis_enabled,
-    admin_agent_daily_report_time: typeof data.admin_agent_daily_report_time === "string" ? data.admin_agent_daily_report_time : previous.admin_agent_daily_report_time,
-    admin_agent_notification_enabled:
-      typeof data.admin_agent_notification_enabled === "string" && data.admin_agent_notification_enabled.trim()
-        ? data.admin_agent_notification_enabled.trim()
-        : previous.admin_agent_notification_enabled,
-    admin_agent_notification_on_registration_created:
-      typeof data.admin_agent_notification_on_registration_created === "string" && data.admin_agent_notification_on_registration_created.trim()
-        ? data.admin_agent_notification_on_registration_created.trim()
-        : previous.admin_agent_notification_on_registration_created,
-    admin_agent_notification_on_registration_status_changed:
-      typeof data.admin_agent_notification_on_registration_status_changed === "string" && data.admin_agent_notification_on_registration_status_changed.trim()
-        ? data.admin_agent_notification_on_registration_status_changed.trim()
-        : previous.admin_agent_notification_on_registration_status_changed,
-    admin_agent_notification_scope:
-      typeof data.admin_agent_notification_scope === "string" && data.admin_agent_notification_scope.trim()
-        ? (data.admin_agent_notification_scope.trim() === "event" ? "event" : "all")
-        : previous.admin_agent_notification_scope,
-    admin_agent_notification_event_id:
-      typeof data.admin_agent_notification_event_id === "string"
-        ? data.admin_agent_notification_event_id.trim()
-        : previous.admin_agent_notification_event_id,
-    verify_token: typeof data.verify_token === "string" ? data.verify_token : previous.verify_token,
-    event_name: typeof data.event_name === "string" ? data.event_name : "",
-    event_timezone: normalizeTimeZoneForUi(
-      typeof data.event_timezone === "string" ? data.event_timezone : DEFAULT_TIMEZONE,
-    ),
-    event_venue_name: typeof data.event_venue_name === "string" ? data.event_venue_name : "",
-    event_room_detail: typeof data.event_room_detail === "string" ? data.event_room_detail : "",
-    event_location: typeof data.event_location === "string" ? data.event_location : "",
-    event_map_url: typeof data.event_map_url === "string" ? data.event_map_url : "",
-    event_type: data.event_type === "campaign" || data.event_type === "recurring" ? data.event_type : "single",
-    event_schedule_json: typeof data.event_schedule_json === "string" ? data.event_schedule_json : "",
-    event_recurring_schedule: typeof data.event_recurring_schedule === "string" ? data.event_recurring_schedule : "",
-    event_date: normalizeDateTimeLocalValue(typeof data.event_date === "string" ? data.event_date : ""),
-    event_end_date: normalizeDateTimeLocalValue(typeof data.event_end_date === "string" ? data.event_end_date : ""),
-    event_description: typeof data.event_description === "string" ? data.event_description : "",
-    event_travel: typeof data.event_travel === "string" ? data.event_travel : "",
-    event_public_page_enabled:
-      typeof data.event_public_page_enabled === "string" && data.event_public_page_enabled.trim()
-        ? data.event_public_page_enabled.trim()
-        : INITIAL_SETTINGS.event_public_page_enabled,
-    event_catalog_visible:
-      typeof data.event_catalog_visible === "string" && data.event_catalog_visible.trim()
-        ? data.event_catalog_visible.trim()
-        : INITIAL_SETTINGS.event_catalog_visible,
-    event_public_show_seat_availability:
-      typeof data.event_public_show_seat_availability === "string" && data.event_public_show_seat_availability.trim()
-        ? data.event_public_show_seat_availability.trim()
-        : INITIAL_SETTINGS.event_public_show_seat_availability,
-    event_public_slug:
-      typeof data.event_public_slug === "string"
-        ? sanitizeEnglishSlugInput(data.event_public_slug)
-        : INITIAL_SETTINGS.event_public_slug,
-    event_public_poster_url:
-      typeof data.event_public_poster_url === "string"
-        ? data.event_public_poster_url
-        : INITIAL_SETTINGS.event_public_poster_url,
-    event_public_event_logo_url: typeof data.event_public_event_logo_url === "string" ? data.event_public_event_logo_url : "",
-    event_public_header_color: typeof data.event_public_header_color === "string" ? data.event_public_header_color : "",
-    event_public_layout: typeof data.event_public_layout === "string" ? data.event_public_layout : "classic",
-    event_public_cover_url:
-      typeof data.event_public_cover_url === "string"
-        ? data.event_public_cover_url
-        : INITIAL_SETTINGS.event_public_cover_url,
-    event_public_theme_color: resolvePublicThemeColor(data.event_public_theme_color),
-    event_content_language: typeof data.event_content_language === "string" ? data.event_content_language : "",
-    event_translations_json: typeof data.event_translations_json === "string" ? data.event_translations_json : "",
-    event_public_summary:
-      typeof data.event_public_summary === "string"
-        ? truncatePublicSummary(data.event_public_summary)
-        : INITIAL_SETTINGS.event_public_summary,
-    event_public_registration_enabled:
-      typeof data.event_public_registration_enabled === "string" && data.event_public_registration_enabled.trim()
-        ? data.event_public_registration_enabled.trim()
-        : INITIAL_SETTINGS.event_public_registration_enabled,
-    direct_ticketing_public_enabled:
-      typeof data.direct_ticketing_public_enabled === "string" && data.direct_ticketing_public_enabled.trim()
-        ? data.direct_ticketing_public_enabled.trim()
-        : INITIAL_SETTINGS.direct_ticketing_public_enabled,
-    customer_ticketing_enabled:
-      typeof data.customer_ticketing_enabled === "string" && data.customer_ticketing_enabled.trim()
-        ? data.customer_ticketing_enabled.trim()
-        : INITIAL_SETTINGS.customer_ticketing_enabled,
-    customer_ticket_max_seats:
-      typeof data.customer_ticket_max_seats === "string" && data.customer_ticket_max_seats.trim()
-        ? data.customer_ticket_max_seats.trim()
-        : INITIAL_SETTINGS.customer_ticket_max_seats,
-    platform_fee_type:
-      typeof data.platform_fee_type === "string" && data.platform_fee_type.trim()
-        ? data.platform_fee_type.trim()
-        : INITIAL_SETTINGS.platform_fee_type,
-    platform_fee_value:
-      typeof data.platform_fee_value === "string" && data.platform_fee_value.trim()
-        ? data.platform_fee_value.trim()
-        : INITIAL_SETTINGS.platform_fee_value,
-    platform_fee_payer:
-      typeof data.platform_fee_payer === "string" && data.platform_fee_payer.trim()
-        ? data.platform_fee_payer.trim()
-        : INITIAL_SETTINGS.platform_fee_payer,
-    payment_fee_value:
-      typeof data.payment_fee_value === "string" && data.payment_fee_value.trim()
-        ? data.payment_fee_value.trim()
-        : INITIAL_SETTINGS.payment_fee_value,
-    tax_rate_percent:
-      typeof data.tax_rate_percent === "string" && data.tax_rate_percent.trim()
-        ? data.tax_rate_percent.trim()
-        : INITIAL_SETTINGS.tax_rate_percent,
-    seller_legal_name:
-      typeof data.seller_legal_name === "string" ? data.seller_legal_name : INITIAL_SETTINGS.seller_legal_name,
-    billing_document_mode:
-      typeof data.billing_document_mode === "string" && data.billing_document_mode.trim()
-        ? data.billing_document_mode.trim()
-        : INITIAL_SETTINGS.billing_document_mode,
-    event_public_ticketing_mode:
-      data.event_public_ticketing_mode === "customer"
-        ? "customer"
-        : data.event_public_ticketing_mode === "external" ? "external" : "inline",
-    event_public_external_ticket_url:
-      typeof data.event_public_external_ticket_url === "string"
-        ? data.event_public_external_ticket_url.trim()
-        : INITIAL_SETTINGS.event_public_external_ticket_url,
-    event_public_ticket_recovery_mode:
-      typeof data.event_public_ticket_recovery_mode === "string" && data.event_public_ticket_recovery_mode.trim()
-        ? data.event_public_ticket_recovery_mode.trim()
-        : INITIAL_SETTINGS.event_public_ticket_recovery_mode,
-    event_public_bot_enabled:
-      typeof data.event_public_bot_enabled === "string" && data.event_public_bot_enabled.trim()
-        ? data.event_public_bot_enabled.trim()
-        : INITIAL_SETTINGS.event_public_bot_enabled,
-    event_public_success_message:
-      typeof data.event_public_success_message === "string" && data.event_public_success_message.trim()
-        ? data.event_public_success_message
-        : INITIAL_SETTINGS.event_public_success_message,
-    event_public_cta_label:
-      typeof data.event_public_cta_label === "string" && data.event_public_cta_label.trim()
-        ? data.event_public_cta_label
-        : INITIAL_SETTINGS.event_public_cta_label,
-    event_public_privacy_enabled:
-      typeof data.event_public_privacy_enabled === "string" && data.event_public_privacy_enabled.trim()
-        ? data.event_public_privacy_enabled.trim()
-        : INITIAL_SETTINGS.event_public_privacy_enabled,
-    event_public_privacy_label:
-      typeof data.event_public_privacy_label === "string" && data.event_public_privacy_label.trim()
-        ? data.event_public_privacy_label
-        : INITIAL_SETTINGS.event_public_privacy_label,
-    event_public_privacy_text:
-      typeof data.event_public_privacy_text === "string" && data.event_public_privacy_text.trim()
-        ? data.event_public_privacy_text
-        : INITIAL_SETTINGS.event_public_privacy_text,
-    event_public_contact_enabled:
-      typeof data.event_public_contact_enabled === "string" && data.event_public_contact_enabled.trim()
-        ? data.event_public_contact_enabled.trim()
-        : INITIAL_SETTINGS.event_public_contact_enabled,
-    event_public_contact_intro:
-      typeof data.event_public_contact_intro === "string"
-        ? data.event_public_contact_intro
-        : INITIAL_SETTINGS.event_public_contact_intro,
-    event_public_contact_messenger_url:
-      typeof data.event_public_contact_messenger_url === "string"
-        ? data.event_public_contact_messenger_url
-        : INITIAL_SETTINGS.event_public_contact_messenger_url,
-    event_public_contact_line_url:
-      typeof data.event_public_contact_line_url === "string"
-        ? data.event_public_contact_line_url
-        : INITIAL_SETTINGS.event_public_contact_line_url,
-    event_public_contact_phone:
-      typeof data.event_public_contact_phone === "string"
-        ? data.event_public_contact_phone
-        : INITIAL_SETTINGS.event_public_contact_phone,
-    event_public_contact_hours:
-      typeof data.event_public_contact_hours === "string"
-        ? data.event_public_contact_hours
-        : INITIAL_SETTINGS.event_public_contact_hours,
-    event_public_brand_mode:
-      typeof data.event_public_brand_mode === "string"
-        ? resolvePublicBrandMode(data.event_public_brand_mode)
-        : INITIAL_SETTINGS.event_public_brand_mode,
-    event_public_brand_label: resolvePublicBrandLabel(data.event_public_brand_label),
-    event_public_brand_logo_url:
-      typeof data.event_public_brand_logo_url === "string"
-        ? data.event_public_brand_logo_url
-        : INITIAL_SETTINGS.event_public_brand_logo_url,
-    event_public_brand_about_url:
-      typeof data.event_public_brand_about_url === "string"
-        ? data.event_public_brand_about_url
-        : INITIAL_SETTINGS.event_public_brand_about_url,
-    event_public_brand_privacy_url:
-      typeof data.event_public_brand_privacy_url === "string"
-        ? data.event_public_brand_privacy_url
-        : INITIAL_SETTINGS.event_public_brand_privacy_url,
-    event_public_brand_contact_url:
-      typeof data.event_public_brand_contact_url === "string"
-        ? data.event_public_brand_contact_url
-        : INITIAL_SETTINGS.event_public_brand_contact_url,
-    event_public_organizer_profile_id:
-      typeof data.event_public_organizer_profile_id === "string"
-        ? data.event_public_organizer_profile_id
-        : INITIAL_SETTINGS.event_public_organizer_profile_id,
-    event_public_organizer_name:
-      typeof data.event_public_organizer_name === "string"
-        ? data.event_public_organizer_name
-        : INITIAL_SETTINGS.event_public_organizer_name,
-    event_public_organizer_description:
-      typeof data.event_public_organizer_description === "string"
-        ? data.event_public_organizer_description
-        : INITIAL_SETTINGS.event_public_organizer_description,
-    event_public_organizer_logo_url:
-      typeof data.event_public_organizer_logo_url === "string"
-        ? data.event_public_organizer_logo_url
-        : INITIAL_SETTINGS.event_public_organizer_logo_url,
-    event_public_organizer_website_url:
-      typeof data.event_public_organizer_website_url === "string"
-        ? data.event_public_organizer_website_url
-        : INITIAL_SETTINGS.event_public_organizer_website_url,
-    event_public_organizer_facebook_url:
-      typeof data.event_public_organizer_facebook_url === "string"
-        ? data.event_public_organizer_facebook_url
-        : INITIAL_SETTINGS.event_public_organizer_facebook_url,
-    event_public_organizer_line_url:
-      typeof data.event_public_organizer_line_url === "string"
-        ? data.event_public_organizer_line_url
-        : INITIAL_SETTINGS.event_public_organizer_line_url,
-    event_public_organizer_contact_text:
-      typeof data.event_public_organizer_contact_text === "string"
-        ? data.event_public_organizer_contact_text
-        : INITIAL_SETTINGS.event_public_organizer_contact_text,
-    event_public_sponsors_json:
-      typeof data.event_public_sponsors_json === "string"
-        ? serializePublicSponsorEntries(parsePublicSponsorEntries(data.event_public_sponsors_json))
-        : INITIAL_SETTINGS.event_public_sponsors_json,
-    event_public_sections_json:
-      typeof data.event_public_sections_json === "string"
-        ? serializePublicEventSections(parsePublicEventSections(data.event_public_sections_json))
-        : INITIAL_SETTINGS.event_public_sections_json,
-    event_public_speakers_json:
-      typeof data.event_public_speakers_json === "string"
-        ? serializePublicSpeakerEntries(parsePublicSpeakerEntries(data.event_public_speakers_json))
-        : INITIAL_SETTINGS.event_public_speakers_json,
-    direct_ticket_artwork_url:
-      typeof data.direct_ticket_artwork_url === "string" ? data.direct_ticket_artwork_url : INITIAL_SETTINGS.direct_ticket_artwork_url,
-    direct_ticket_artwork_mode:
-      data.direct_ticket_artwork_mode === "background" ? "background" : INITIAL_SETTINGS.direct_ticket_artwork_mode,
-    direct_ticket_artwork_opacity:
-      typeof data.direct_ticket_artwork_opacity === "string" ? data.direct_ticket_artwork_opacity : INITIAL_SETTINGS.direct_ticket_artwork_opacity,
-    direct_ticket_primary_color:
-      typeof data.direct_ticket_primary_color === "string" ? data.direct_ticket_primary_color : INITIAL_SETTINGS.direct_ticket_primary_color,
-    direct_ticket_accent_color:
-      typeof data.direct_ticket_accent_color === "string" ? data.direct_ticket_accent_color : INITIAL_SETTINGS.direct_ticket_accent_color,
-    direct_ticket_heading:
-      typeof data.direct_ticket_heading === "string" ? data.direct_ticket_heading : INITIAL_SETTINGS.direct_ticket_heading,
-    direct_ticket_note:
-      typeof data.direct_ticket_note === "string" ? data.direct_ticket_note : INITIAL_SETTINGS.direct_ticket_note,
-    direct_ticket_classes_json:
-      typeof data.direct_ticket_classes_json === "string" ? data.direct_ticket_classes_json : INITIAL_SETTINGS.direct_ticket_classes_json,
-    confirmation_email_enabled:
-      typeof data.confirmation_email_enabled === "string" && data.confirmation_email_enabled.trim()
-        ? data.confirmation_email_enabled.trim()
-        : INITIAL_SETTINGS.confirmation_email_enabled,
-    confirmation_email_subject:
-      typeof data.confirmation_email_subject === "string" && data.confirmation_email_subject.trim()
-        ? data.confirmation_email_subject
-        : INITIAL_SETTINGS.confirmation_email_subject,
-    email_template_registration_confirmation_subject:
-      typeof data.email_template_registration_confirmation_subject === "string"
-        ? data.email_template_registration_confirmation_subject
-        : (typeof data.confirmation_email_subject === "string" ? data.confirmation_email_subject : INITIAL_SETTINGS.email_template_registration_confirmation_subject),
-    email_template_registration_confirmation_html:
-      typeof data.email_template_registration_confirmation_html === "string"
-        ? data.email_template_registration_confirmation_html
-        : INITIAL_SETTINGS.email_template_registration_confirmation_html,
-    email_template_registration_confirmation_text:
-      typeof data.email_template_registration_confirmation_text === "string"
-        ? data.email_template_registration_confirmation_text
-        : INITIAL_SETTINGS.email_template_registration_confirmation_text,
-    email_template_ticket_delivery_subject:
-      typeof data.email_template_ticket_delivery_subject === "string"
-        ? data.email_template_ticket_delivery_subject
-        : INITIAL_SETTINGS.email_template_ticket_delivery_subject,
-    email_template_ticket_delivery_html:
-      typeof data.email_template_ticket_delivery_html === "string"
-        ? data.email_template_ticket_delivery_html
-        : INITIAL_SETTINGS.email_template_ticket_delivery_html,
-    email_template_ticket_delivery_text:
-      typeof data.email_template_ticket_delivery_text === "string"
-        ? data.email_template_ticket_delivery_text
-        : INITIAL_SETTINGS.email_template_ticket_delivery_text,
-    email_template_payment_confirmation_subject:
-      typeof data.email_template_payment_confirmation_subject === "string"
-        ? data.email_template_payment_confirmation_subject
-        : INITIAL_SETTINGS.email_template_payment_confirmation_subject,
-    email_template_payment_confirmation_html:
-      typeof data.email_template_payment_confirmation_html === "string"
-        ? data.email_template_payment_confirmation_html
-        : INITIAL_SETTINGS.email_template_payment_confirmation_html,
-    email_template_payment_confirmation_text:
-      typeof data.email_template_payment_confirmation_text === "string"
-        ? data.email_template_payment_confirmation_text
-        : INITIAL_SETTINGS.email_template_payment_confirmation_text,
-    email_template_event_update_subject:
-      typeof data.email_template_event_update_subject === "string"
-        ? data.email_template_event_update_subject
-        : INITIAL_SETTINGS.email_template_event_update_subject,
-    email_template_event_update_html:
-      typeof data.email_template_event_update_html === "string"
-        ? data.email_template_event_update_html
-        : INITIAL_SETTINGS.email_template_event_update_html,
-    email_template_event_update_text:
-      typeof data.email_template_event_update_text === "string"
-        ? data.email_template_event_update_text
-        : INITIAL_SETTINGS.email_template_event_update_text,
-    email_template_magic_link_login_subject:
-      typeof data.email_template_magic_link_login_subject === "string"
-        ? data.email_template_magic_link_login_subject
-        : INITIAL_SETTINGS.email_template_magic_link_login_subject,
-    email_template_magic_link_login_html:
-      typeof data.email_template_magic_link_login_html === "string"
-        ? data.email_template_magic_link_login_html
-        : INITIAL_SETTINGS.email_template_magic_link_login_html,
-    email_template_magic_link_login_text:
-      typeof data.email_template_magic_link_login_text === "string"
-        ? data.email_template_magic_link_login_text
-        : INITIAL_SETTINGS.email_template_magic_link_login_text,
-    reg_unique_name:
-      typeof data.reg_unique_name === "string" && data.reg_unique_name.trim()
-        ? data.reg_unique_name.trim()
-        : INITIAL_SETTINGS.reg_unique_name,
-    reg_limit:
-      typeof data.reg_limit === "string" && data.reg_limit.trim() ? data.reg_limit.trim() : INITIAL_SETTINGS.reg_limit,
-    reg_start: normalizeDateTimeLocalValue(typeof data.reg_start === "string" ? data.reg_start : ""),
-    reg_end: normalizeDateTimeLocalValue(typeof data.reg_end === "string" ? data.reg_end : ""),
-  } satisfies Settings;
-}
-
-function applyOrganizerProfileToSettings(current: Settings, profile: OrganizerProfileRecord | null) {
-  if (!profile) return current;
-  return {
-    ...current,
-    event_public_organizer_name: profile.display_name || profile.organization_name || "",
-    event_public_organizer_description: profile.description,
-    event_public_organizer_logo_url: profile.logo_url,
-    event_public_organizer_website_url: profile.website_url,
-    event_public_organizer_facebook_url: profile.facebook_url,
-    event_public_organizer_line_url: profile.line_url,
-    event_public_organizer_contact_text: profile.contact_text,
-  };
-}
-
 function normalizeSearchQuery(value: string | null | undefined) {
   return String(value || "").trim().toLowerCase();
 }
@@ -3230,7 +2151,7 @@ function resetEmailTemplateToDefault(settings: Settings, kind: EmailTemplateKind
 export default function App() {
   const [rolePreview] = useState(() => readRolePreview(window.location));
   const [ownerPreviewAccess, setOwnerPreviewAccess] = useState(false);
-  const initialWorkspaceSession = readWorkspaceSession();
+  const [initialWorkspaceSession] = useState(readWorkspaceSession);
   const [activeTab, setActiveTab] = useState<AppTab>(initialWorkspaceSession.activeTab);
   const [customerFocusId,setCustomerFocusId]=useState("");
   const [notificationData, setNotificationData] = useState<{ eventId: string; userId?: string; summary: Record<string, unknown> | null; failed?: boolean }>();
@@ -3425,13 +2346,6 @@ export default function App() {
     if (typeof window === "undefined") return false;
     return window.innerWidth < 1024;
   });
-  const [desktopNotifyEnabled, setDesktopNotifyEnabled] = useState(false);
-  const [desktopNotifyPermission, setDesktopNotifyPermission] = useState<NotificationPermission | "unsupported">(() => {
-    if (typeof window === "undefined" || typeof Notification === "undefined") {
-      return "unsupported";
-    }
-    return Notification.permission;
-  });
   const [copied, setCopied] = useState(false);
   const [publicPageLinkCopied, setPublicPageLinkCopied] = useState(false);
   const [publicPageQrDataUrl, setPublicPageQrDataUrl] = useState("");
@@ -3499,6 +2413,7 @@ export default function App() {
   const [llmModelsLoading, setLlmModelsLoading] = useState(false);
   const [llmModelsError, setLlmModelsError] = useState("");
   const [llmUsageSummary, setLlmUsageSummary] = useState<LlmUsageSummary | null>(null);
+  const [aiAccess, setAiAccess] = useState<{ gate: ReturnType<typeof createRefreshGate>; allowed: boolean }>();
   const [llmUsageLoading, setLlmUsageLoading] = useState(false);
   const [llmUsageError, setLlmUsageError] = useState("");
   const [scannerActive, setScannerActive] = useState(false);
@@ -3517,6 +2432,7 @@ export default function App() {
   const [knowledgeActionsOpen, setKnowledgeActionsOpen] = useState(false);
   const [contextOptimizing, setContextOptimizing] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [showHelpBubble, setShowHelpBubble] = useState(getStoredHelpBubbleVisibility);
   const [hoverDropdownEnabled, setHoverDropdownEnabled] = useState(false);
   const [registrationVisibleCount, setRegistrationVisibleCount] = useState(120);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -3532,8 +2448,10 @@ export default function App() {
   const registrationSortDirectionRef = useRef<RegistrationSortDirection>("desc");
   const registrationStatusFilterRef = useRef<RegistrationStatusFilter>("all");
   const registrationFetchSequenceRef = useRef(0);
+  const registrationFetchPendingRef = useRef(0);
   const registrationQueryInitializedRef = useRef(false);
   const selectedPublicInboxSenderIdRef = useRef("");
+  const workspaceReadVersionsRef = useRef({ sessions: 0, batches: 0, inbox: 0, thread: 0 });
   const publicChatLastMessageIdRef = useRef(0);
   const settingsRef = useRef(INITIAL_SETTINGS);
   const scannerControlsRef = useRef<IScannerControls | null>(null);
@@ -3562,8 +2480,6 @@ export default function App() {
   const adminAgentPendingImagesRef = useRef<PendingAdminAgentImageAttachment[]>([]);
   const testPendingImagesRef = useRef<PendingTestImageAttachment[]>([]);
   const dirtyNavigationActionRef = useRef<null | (() => void)>(null);
-  const desktopNotifyBootstrappedRef = useRef(false);
-  const desktopNotifyLastAuditIdRef = useRef(0);
   selectedEventIdRef.current = selectedEventId;
   selectedPublicInboxSenderIdRef.current = selectedPublicInboxSenderId;
   publicChatLastMessageIdRef.current = publicChatLastMessageId;
@@ -3584,6 +2500,15 @@ export default function App() {
   const role = authUser?.role;
   const logisticsOnly = role === "logistics";
   const canEditSettings = role === "owner" || role === "admin";
+  const workspaceRefreshGate = useMemo(createRefreshGate, [
+    authStatus, authUser?.id, role, rolePreview.role, rolePreview.eventId, selectedEventId,
+  ]);
+  const workspaceGateRef = useRef(workspaceRefreshGate);
+  workspaceGateRef.current = workspaceRefreshGate;
+  const isCurrentWorkspace = (eventId: string) =>
+    workspaceGateRef.current === workspaceRefreshGate && selectedEventIdRef.current === eventId;
+  const canManageAI = aiAccess?.gate === workspaceRefreshGate && aiAccess.allowed;
+
   const canRunTest = role === "owner" || role === "admin" || role === "operator";
   const canRunAgent = role === "owner" || role === "admin" || role === "operator";
   const canViewLogs = role === "owner" || role === "admin" || role === "operator" || role === "viewer";
@@ -3642,16 +2567,6 @@ export default function App() {
   useEffect(() => {
     writeCollapsedSectionStore(collapsedSectionMap);
   }, [collapsedSectionMap]);
-  const desktopNotificationSupported = typeof window !== "undefined" && typeof Notification !== "undefined";
-  const desktopNotifyPermissionLabel =
-    desktopNotifyPermission === "granted"
-      ? "granted"
-      : desktopNotifyPermission === "denied"
-      ? "blocked"
-      : desktopNotifyPermission === "default"
-      ? "not requested"
-      : "unsupported";
-
   const selectedRegistration = registrations.find((reg) => reg.id === selectedRegistrationId) || null;
   const checkerMode = role === "checker";
   const latestCheckinRegistration = checkinLatestResult || (checkerMode ? null : selectedRegistration);
@@ -3659,8 +2574,6 @@ export default function App() {
   const selectedDocumentForChunks = documents.find((document) => document.id === selectedDocumentForChunksId) || null;
   const activeLlmModel = settings.llm_model?.trim() || settings.global_llm_model?.trim() || "google/gemini-3-flash-preview";
   const selectedEventUsage = llmUsageSummary?.selected_event || null;
-  const overallLlmUsage = llmUsageSummary?.overall || null;
-  const selectedEventTopModel = llmUsageSummary?.selected_event_models?.[0] || null;
   const registeredCount = registrationCounts.registered;
   const cancelledCount = registrationCounts.cancelled;
   const checkedInCount = registrationCounts.checked_in;
@@ -4400,46 +3313,8 @@ export default function App() {
       ).slice(0, 6)
     : [];
 
-  const readCookieValue = (name: string) => {
-    if (typeof document === "undefined") return "";
-    const prefix = `${name}=`;
-    const segments = document.cookie ? document.cookie.split(";") : [];
-    for (const segment of segments) {
-      const trimmed = segment.trim();
-      if (!trimmed.startsWith(prefix)) continue;
-      const rawValue = trimmed.slice(prefix.length);
-      try {
-        return decodeURIComponent(rawValue);
-      } catch {
-        return rawValue;
-      }
-    }
-    return "";
-  };
-
-  const appendCsrfHeader = (init?: RequestInit) => {
-    const method = String(init?.method || "GET").toUpperCase();
-    if (!UNSAFE_HTTP_METHODS.has(method)) {
-      return init;
-    }
-
-    const csrfToken = readCookieValue(CSRF_COOKIE_NAME);
-    if (!csrfToken) {
-      return init;
-    }
-
-    const headers = new Headers(init?.headers || undefined);
-    if (!headers.has(CSRF_HEADER_NAME)) {
-      headers.set(CSRF_HEADER_NAME, csrfToken);
-    }
-    return {
-      ...(init || {}),
-      headers,
-    } satisfies RequestInit;
-  };
-
   const apiFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const res = await fetch(input, staffRequestInit(init));
+    const res = await fetch(input, buildStaffRequestInit(rolePreview, init));
     if (res.status === 401 && !checkinAccessMode) {
       setOwnerPreviewAccess(false);
       setAuthStatus("unauthenticated");
@@ -4448,15 +3323,6 @@ export default function App() {
       stopQrScanner();
     }
     return res;
-  };
-
-  const staffRequestInit = (init?: RequestInit) => {
-    const request = appendCsrfHeader(init);
-    if (!isStaffPreviewRole(rolePreview.role)) return request;
-    const headers = new Headers(request?.headers);
-    headers.set(ROLE_PREVIEW_HEADER, rolePreview.role);
-    if (rolePreview.eventId) headers.set(ROLE_PREVIEW_EVENT_HEADER, rolePreview.eventId);
-    return { ...request, headers, cache: "no-store" as const };
   };
 
   const switchRolePreview = (role: PreviewRole | null) => {
@@ -4483,65 +3349,8 @@ export default function App() {
     }
   };
 
-  const normalizeAuditLogEntry = (value: unknown): AuditLogEntry | null => {
-    if (!value || typeof value !== "object") return null;
-    const row = value as Record<string, unknown>;
-    const id = Number(row.id);
-    const action = String(row.action || "").trim();
-    const createdAt = String(row.created_at || "").trim();
-    if (!Number.isFinite(id) || id <= 0 || !action || !createdAt) {
-      return null;
-    }
-    const metadata = row.metadata && typeof row.metadata === "object"
-      ? row.metadata as Record<string, unknown>
-      : {};
-    return {
-      id: Math.trunc(id),
-      action,
-      target_type: row.target_type == null ? null : String(row.target_type),
-      target_id: row.target_id == null ? null : String(row.target_id),
-      metadata,
-      created_at: createdAt,
-    };
-  };
-
-  const fetchAuditLogs = async () => {
-    const res = await apiFetch("/api/audit-logs");
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error((data as { error?: string }).error || "Failed to fetch audit logs");
-    }
-    const data = await res.json().catch(() => ([]));
-    if (!Array.isArray(data)) return [] as AuditLogEntry[];
-    return data
-      .map((row) => normalizeAuditLogEntry(row))
-      .filter(Boolean) as AuditLogEntry[];
-  };
-
-  const requestDesktopNotificationPermission = async () => {
-    if (!desktopNotificationSupported) {
-      setSettingsMessage("Desktop notifications are not supported in this browser");
-      return;
-    }
-    try {
-      const permission = await Notification.requestPermission();
-      setDesktopNotifyPermission(permission);
-      if (permission === "granted") {
-        setSettingsMessage("Desktop notifications enabled for this browser");
-      } else if (permission === "denied") {
-        setSettingsMessage("Desktop notifications are blocked by browser/system settings");
-      } else {
-        setSettingsMessage("Desktop notifications remain in not requested state");
-      }
-      window.setTimeout(() => setSettingsMessage(""), 2500);
-    } catch (err) {
-      console.error("Failed to request notification permission", err);
-      setSettingsMessage("Failed to request desktop notification permission");
-    }
-  };
-
   const fetchCurrentUser = async (preview = false) => {
-    const res = await fetch("/api/auth/me", preview ? staffRequestInit() : { cache: "no-store" });
+    const res = await fetch("/api/auth/me", preview ? buildStaffRequestInit(rolePreview) : { cache: "no-store" });
     if (!res.ok) {
       throw new Error("Not authenticated");
     }
@@ -4722,6 +3531,7 @@ export default function App() {
       setCheckinSessions([]);
       return [];
     }
+    const requestVersion = ++workspaceReadVersionsRef.current.sessions;
     setCheckinSessionsLoading(true);
     try {
       const res = await apiFetch(`/api/checkin-sessions?event_id=${encodeURIComponent(eventId)}`);
@@ -4730,14 +3540,15 @@ export default function App() {
         throw new Error(data?.error || "Failed to fetch check-in sessions");
       }
       const rows = Array.isArray(data) ? (data as CheckinSessionRecord[]) : [];
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.sessions) return [];
       setCheckinSessions(rows);
       return rows;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to fetch check-in sessions";
-      setCheckinSessionMessage(message);
+      if (isCurrentWorkspace(eventId)) setCheckinSessionMessage(message);
       return [];
     } finally {
-      setCheckinSessionsLoading(false);
+      if (isCurrentWorkspace(eventId)) setCheckinSessionsLoading(false);
     }
   };
 
@@ -4803,6 +3614,7 @@ export default function App() {
 
   const fetchChannels = async (eventId = selectedEventId) => {
     if (!canEditSettings) {
+      if (!isCurrentWorkspace(eventId)) return;
       setChannels([]);
       return [] as ChannelAccountRecord[];
     }
@@ -4817,7 +3629,7 @@ export default function App() {
         throw new Error(data?.error || "Failed to fetch channels");
       }
       const rows = Array.isArray(data) ? data as ChannelAccountRecord[] : [];
-      setChannels(rows);
+      if (isCurrentWorkspace(scopedEventId)) setChannels(rows);
       return rows;
     } catch (err) {
       console.error("Failed to fetch channels", err);
@@ -4998,7 +3810,6 @@ export default function App() {
   useEffect(() => {
     if (!canViewNotifications) return;
     const request = new AbortController();
-    let timer: number;
     const loadNotifications = async () => {
       setNotificationLoading(true);
       try {
@@ -5063,12 +3874,11 @@ export default function App() {
       } finally {
         if (!request.signal.aborted) {
           setNotificationLoading(false);
-          timer=window.setTimeout(loadNotifications,30_000);
         }
       }
     };
-    void loadNotifications();
-    return () => { request.abort(); window.clearTimeout(timer); };
+    const stop = startWorkspacePolling(loadNotifications, 30_000);
+    return () => { request.abort(); stop(); };
   }, [canViewNotifications, selectedEventId, authUser?.id, notificationRefresh]);
   async function loadOlderNotifications(){
     if(!canViewNotifications || notificationHistoryLoading || !notificationHistory.hasMore
@@ -5201,185 +4011,15 @@ export default function App() {
     }
   }, [setupSelectedChannel?.platform, selectedWebhookConfigKey]);
 
-  useEffect(() => {
-    if (!desktopNotificationSupported) {
-      setDesktopNotifyPermission("unsupported");
-      return;
-    }
-    const syncPermission = () => {
-      setDesktopNotifyPermission(Notification.permission);
-    };
-    syncPermission();
-    window.addEventListener("focus", syncPermission);
-    document.addEventListener("visibilitychange", syncPermission);
-    return () => {
-      window.removeEventListener("focus", syncPermission);
-      document.removeEventListener("visibilitychange", syncPermission);
-    };
-  }, [desktopNotificationSupported]);
-
-  useEffect(() => {
-    const userId = authUser?.id || "";
-    desktopNotifyBootstrappedRef.current = false;
-    desktopNotifyLastAuditIdRef.current = 0;
-    if (!userId) {
-      setDesktopNotifyEnabled(false);
-      return;
-    }
-    setDesktopNotifyEnabled(readDesktopNotifyPreference(userId));
-    desktopNotifyLastAuditIdRef.current = readDesktopNotifyLastAuditId(userId);
-  }, [authUser?.id]);
-
-  useEffect(() => {
-    const userId = authUser?.id || "";
-    if (!userId) return;
-    writeDesktopNotifyPreference(userId, desktopNotifyEnabled);
-  }, [authUser?.id, desktopNotifyEnabled]);
-
-  useEffect(() => {
-    if (authStatus !== "authenticated" || checkinAccessMode || rolePreview.role) return;
-    if (!(role === "owner" || role === "admin")) return;
-    if (settings.admin_agent_notification_enabled !== "1") return;
-    if (!desktopNotifyEnabled || desktopNotifyPermission !== "granted" || !desktopNotificationSupported) return;
-
-    let cancelled = false;
-    const allowedStatusActions = new Set([
-      "registration.status_updated",
-      "registration.cancelled",
-      "registration.checked_in",
-      "registration.checked_in_via_token",
-    ]);
-    const userId = authUser?.id || "";
-
-    const pollAuditNotifications = async () => {
-      try {
-        const logs = await fetchAuditLogs();
-        if (cancelled || logs.length === 0) return;
-
-        const sortedAsc = logs
-          .slice()
-          .sort((left, right) => left.id - right.id);
-        const newestId = sortedAsc[sortedAsc.length - 1]?.id || desktopNotifyLastAuditIdRef.current;
-        if (!desktopNotifyBootstrappedRef.current) {
-          desktopNotifyBootstrappedRef.current = true;
-          desktopNotifyLastAuditIdRef.current = newestId;
-          if (userId) writeDesktopNotifyLastAuditId(userId, newestId);
-          return;
-        }
-
-        const freshRows = sortedAsc.filter((row) => row.id > desktopNotifyLastAuditIdRef.current);
-        if (freshRows.length === 0) {
-          desktopNotifyLastAuditIdRef.current = newestId;
-          if (userId) writeDesktopNotifyLastAuditId(userId, newestId);
-          return;
-        }
-
-        const maxId = freshRows[freshRows.length - 1]?.id || newestId;
-        const scopeMode = settings.admin_agent_notification_scope === "event" ? "event" : "all";
-        const scopeEventId = scopeMode === "event"
-          ? String(
-              settings.admin_agent_notification_event_id
-              || settings.admin_agent_default_event_id
-              || selectedEventId
-              || "",
-            ).trim()
-          : "";
-
-        for (const row of freshRows.slice(-12)) {
-          const metadata = row.metadata || {};
-          const eventId = String(metadata.event_id || "").trim();
-          if (scopeMode === "event") {
-            if (!scopeEventId) continue;
-            if (!eventId || eventId !== scopeEventId) continue;
-          }
-
-          const isCreated = row.action === "registration.created";
-          const isStatus = allowedStatusActions.has(row.action);
-          const isPublicAttention = row.action === "public.chat.attention_requested";
-          if (!isCreated && !isStatus && !isPublicAttention) continue;
-          if (isCreated && settings.admin_agent_notification_on_registration_created === "0") continue;
-          if (isStatus && settings.admin_agent_notification_on_registration_status_changed === "0") continue;
-
-          const registrationId = String(row.target_id || "").trim().toUpperCase();
-          const eventName = events.find((event) => event.id === eventId)?.name || eventId || "Unknown Event";
-          const statusFromMetadata = String(metadata.status || "").trim();
-          const statusLabel = statusFromMetadata
-            || (row.action === "registration.checked_in" || row.action === "registration.checked_in_via_token"
-              ? "checked-in"
-              : row.action === "registration.cancelled"
-              ? "cancelled"
-              : "");
-          const attentionReason = String(metadata.reason || "").trim();
-          const title = isCreated
-            ? "ลงทะเบียนใหม่"
-            : isStatus
-            ? "อัปเดตสถานะลงทะเบียน"
-            : "Public chat needs attention";
-          const timeLabel = new Date(row.created_at).toLocaleString("th-TH", {
-            dateStyle: "short",
-            timeStyle: "short",
-          });
-          const body = isPublicAttention
-            ? [
-                eventName,
-                attentionReason === "bot_failure" ? "bot failure" : "staff request",
-                String(metadata.message_preview || "").trim(),
-                timeLabel,
-              ]
-                .filter(Boolean)
-                .join(" • ")
-            : [
-                eventName,
-                registrationId ? `ID ${registrationId}` : "",
-                statusLabel ? `status ${statusLabel}` : "",
-                timeLabel,
-              ]
-                .filter(Boolean)
-                .join(" • ");
-
-          try {
-            new Notification(title, {
-              body,
-              tag: `${isPublicAttention ? "public-chat" : "reg-audit"}-${row.id}`,
-              silent: false,
-            });
-          } catch (notifyError) {
-            console.error("Failed to show desktop notification", notifyError);
-          }
-        }
-
-        desktopNotifyLastAuditIdRef.current = maxId;
-        if (userId) writeDesktopNotifyLastAuditId(userId, maxId);
-      } catch (err) {
-        console.error("Failed to poll desktop notifications from audit logs", err);
-      }
-    };
-
-    void pollAuditNotifications();
-    const timer = window.setInterval(() => {
-      void pollAuditNotifications();
-    }, 12000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [
-    authStatus,
-    checkinAccessMode,
-    role,
-    authUser?.id,
-    desktopNotifyEnabled,
-    desktopNotifyPermission,
-    desktopNotificationSupported,
-    settings.admin_agent_notification_enabled,
-    settings.admin_agent_notification_on_registration_created,
-    settings.admin_agent_notification_on_registration_status_changed,
-    settings.admin_agent_notification_scope,
-    settings.admin_agent_notification_event_id,
-    settings.admin_agent_default_event_id,
-    selectedEventId,
-    events,
-  ]);
+  const {
+    desktopNotifyEnabled, setDesktopNotifyEnabled, desktopNotifyPermission, desktopNotifyPermissionLabel,
+    desktopNotificationSupported, requestDesktopNotificationPermission,
+  } = useDesktopNotifications({
+    userId: authUser?.id || "",
+    active: authStatus === "authenticated" && !checkinAccessMode && !rolePreview.role &&
+      (role === "owner" || role === "admin"),
+    settings, selectedEventId, events, apiFetch, setSettingsMessage,
+  });
 
   const requestedEventLocale = eventContentLocale?.slug === publicEventSlug ? eventContentLocale.locale : attendeeLocale;
 
@@ -5507,11 +4147,6 @@ export default function App() {
   }, [publicEventSlug, publicEventPage]);
 
   useEffect(() => {
-    if (!publicEventSlug || !publicEventPage?.support.bot_enabled || !publicChatSenderId) return;
-    void syncPublicChatHistory({ silent: true });
-  }, [publicEventSlug, publicEventPage, publicChatSenderId]);
-
-  useEffect(() => {
     if (!publicChatOpen) return;
     const container = publicChatBodyRef.current;
     if (!container) return;
@@ -5520,14 +4155,15 @@ export default function App() {
 
   useEffect(() => {
     if (!publicEventSlug || !publicEventPage?.support.bot_enabled || !publicChatSenderId) return;
-    const interval = window.setInterval(() => {
-      void syncPublicChatHistory({
-        afterId: publicChatLastMessageIdRef.current,
-        silent: true,
-      });
-    }, 8000);
-    return () => window.clearInterval(interval);
-  }, [publicEventSlug, publicEventPage, publicChatSenderId]);
+    if (!publicChatOpen) return;
+    const controller = new AbortController();
+    const stop = startWorkspacePolling(() => syncPublicChatHistory({
+      afterId: publicChatLastMessageIdRef.current,
+      silent: true,
+      signal: controller.signal,
+    }), 8000);
+    return () => { controller.abort(); stop(); };
+  }, [publicEventSlug, publicEventPage?.support.bot_enabled, publicChatSenderId, publicChatOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -5625,42 +4261,45 @@ export default function App() {
     void loadAppData();
   }, [authStatus, isCustomerAccountRoute, isCustomerAppRoute, isCustomerCheckoutRoute, isPublicEventCatalogRoute, role, checkinAccessMode, publicEventSlug]);
 
+  const workspaceEnabled = !publicEventSlug && authStatus === "authenticated" && !!selectedEventId && !logisticsOnly;
+  useWorkspaceDataLifecycle({
+    enabled: workspaceEnabled,
+    pollingEnabled: workspaceEnabled && !checkinAccessMode,
+    tab: activeTab,
+    gate: workspaceRefreshGate,
+    setLoading,
+    permissions: {
+      logs: canViewLogs, roster: canViewRegistrations, knowledge: canManageKnowledge,
+      test: canRunTest, settings: canEditSettings, checkin: canManageCheckinAccess,
+    },
+    reads: {
+      channels: () => fetchChannels(selectedEventId),
+      settings: () => fetchSettings(selectedEventId),
+      messages: () => fetchMessages(selectedEventId),
+      roster: preserveLoaded => fetchRegistrations(selectedEventId, { preserveLoaded }),
+      registrationChats: () => fetchRegistrationChatBatches(selectedEventId, { silent: true }),
+      checkin: () => fetchCheckinSessions(selectedEventId),
+      documents: () => fetchDocuments(selectedEventId),
+      models: () => fetchLlmModels(),
+      emailStatus: () => fetchEmailStatus(selectedEventId),
+      inbox: () => fetchPublicInboxConversations(selectedEventId, { silent: true }),
+      selectedSender: () => selectedPublicInboxSenderIdRef.current,
+      inboxThread: sender => fetchPublicInboxConversation(sender, selectedEventId, { silent: true }),
+    },
+  });
+
+  const viewingAISettings = activeTab === "settings" || activeTab === "design";
   useEffect(() => {
-    if (publicEventSlug || authStatus !== "authenticated" || !selectedEventId || logisticsOnly) return;
-
-    void (async () => {
-      setLoading(true);
-      try {
-        await Promise.all([
-          fetchChannels(selectedEventId),
-          fetchSettings(selectedEventId),
-          canViewLogs ? fetchMessages(selectedEventId) : Promise.resolve(),
-          canViewRegistrations ? fetchRegistrations(selectedEventId) : Promise.resolve(),
-          canViewRegistrations ? fetchRegistrationChatBatches(selectedEventId) : Promise.resolve(),
-          canManageKnowledge ? fetchDocuments(selectedEventId) : Promise.resolve(),
-          canRunTest ? fetchLlmModels() : Promise.resolve(),
-          canEditSettings ? fetchLlmUsageSummary(selectedEventId) : Promise.resolve(null),
-          canEditSettings ? fetchEmailStatus(selectedEventId) : Promise.resolve(null),
-          canManageCheckinAccess ? fetchCheckinSessions(selectedEventId) : Promise.resolve([]),
-        ]);
-      } finally {
-        setLoading(false);
-      }
-    })();
-
-    const interval = setInterval(() => {
-      void Promise.all([
-        canViewLogs ? fetchMessages(selectedEventId) : Promise.resolve(),
-        canViewRegistrations ? fetchRegistrations(selectedEventId, { preserveLoaded: true }) : Promise.resolve(),
-        canViewRegistrations ? fetchRegistrationChatBatches(selectedEventId, { silent: true }) : Promise.resolve(),
-        canManageKnowledge ? fetchDocuments(selectedEventId) : Promise.resolve(),
-        canEditSettings ? fetchLlmUsageSummary(selectedEventId) : Promise.resolve(null),
-        canManageCheckinAccess ? fetchCheckinSessions(selectedEventId) : Promise.resolve([]),
-      ]);
-    }, 10000);
-
-    return () => clearInterval(interval);
-  }, [authStatus, selectedEventId, canRunTest, canViewLogs, canViewRegistrations, canManageKnowledge, canManageCheckinAccess, canEditSettings, publicEventSlug, logisticsOnly]);
+    if (!viewingAISettings || !canEditSettings || authStatus !== "authenticated" || publicEventSlug) return;
+    const controller = new AbortController();
+    void apiFetch("/api/ai-management/access", { signal: controller.signal })
+      .then(response => response.ok ? response.json() : { allowed: false })
+      .then(result => {
+        if (!controller.signal.aborted) setAiAccess({ gate: workspaceRefreshGate, allowed: result.allowed === true });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [viewingAISettings, canEditSettings, authStatus, publicEventSlug, workspaceRefreshGate]);
 
   useEffect(() => {
     setRegistrationVisibleCount(REGISTRATION_PAGE_SIZE);
@@ -5672,8 +4311,8 @@ export default function App() {
       return;
     }
     if (publicEventSlug || authStatus !== "authenticated" || !selectedEventId || checkinAccessMode) return;
-    void fetchRegistrations(selectedEventId, { query: deferredRegistrationListQuery });
-  }, [authStatus, checkinAccessMode, deferredRegistrationListQuery, publicEventSlug]);
+    if (canViewRegistrations) void fetchRegistrations(selectedEventId, { query: deferredRegistrationListQuery });
+  }, [authStatus, canViewRegistrations, checkinAccessMode, deferredRegistrationListQuery, publicEventSlug]);
 
   useEffect(() => {
     setLoadedSettingsEventId("");
@@ -5696,7 +4335,15 @@ export default function App() {
     setPublicInboxConversationMessages([]);
     setPublicInboxConversationLoading(false);
     setPublicInboxStatusUpdating(false);
+    registrationRowsRef.current = [];
     setRegistrations([]);
+    setRegistrationLoadingMore(false);
+    setRegistrationHasMore(false);
+    setRegistrationCounts({ total: 0, registered: 0, cancelled: 0, checked_in: 0 });
+    setLlmUsageSummary(null);
+    setLlmUsageError("");
+    setLlmUsageLoading(false);
+    setCheckinSessions([]);
     setRegistrationChatBatches([]);
     setRegistrationChatBatchLoadingKey("");
     setRegistrationChatBatchMessage("");
@@ -5732,22 +4379,6 @@ export default function App() {
   }, [authStatus, canManageKnowledge, selectedEventId, selectedDocumentForChunksId]);
 
   useEffect(() => {
-    if (authStatus !== "authenticated" || publicEventSlug || checkinAccessMode || activeTab !== "inbox" || !selectedEventId) {
-      return;
-    }
-
-    void fetchPublicInboxConversations(selectedEventId);
-    const interval = window.setInterval(() => {
-      void fetchPublicInboxConversations(selectedEventId, { silent: true });
-      if (selectedPublicInboxSenderIdRef.current) {
-        void fetchPublicInboxConversation(selectedPublicInboxSenderIdRef.current, selectedEventId, { silent: true });
-      }
-    }, 10000);
-
-    return () => window.clearInterval(interval);
-  }, [authStatus, activeTab, selectedEventId, publicEventSlug, checkinAccessMode]);
-
-  useEffect(() => {
     if (selectedPublicInboxSenderId && filteredPublicInboxConversations.some((conversation) => conversation.sender_id === selectedPublicInboxSenderId)) {
       return;
     }
@@ -5768,8 +4399,9 @@ export default function App() {
       return;
     }
     if (activeTab !== "inbox" || authStatus !== "authenticated" || !selectedEventId) return;
-    void fetchPublicInboxConversation(selectedPublicInboxSenderId, selectedEventId);
-  }, [activeTab, authStatus, selectedEventId, selectedPublicInboxSenderId]);
+    void workspaceRefreshGate.run(`inbox:${selectedPublicInboxSenderId}`, () =>
+      fetchPublicInboxConversation(selectedPublicInboxSenderId, selectedEventId));
+  }, [activeTab, authStatus, selectedEventId, selectedPublicInboxSenderId, workspaceRefreshGate]);
 
   const stopQrScanner = () => {
     scannerControlsRef.current?.stop();
@@ -6194,7 +4826,7 @@ export default function App() {
         throw new Error("Failed to fetch settings");
       }
       const data = await res.json();
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId)) return;
       const nextSettings = applyOrganizerProfileToSettings(
         buildSettingsFromResponse(settingsRef.current, data),
         nextOrganizerProfile,
@@ -6206,6 +4838,18 @@ export default function App() {
     } catch (err) {
       console.error("Failed to fetch settings", err);
     }
+  };
+
+  const refreshModelAssignments = async (eventId = selectedEventId) => {
+    if (!eventId) return;
+    const response = await apiFetch(`/api/settings?event_id=${encodeURIComponent(eventId)}`);
+    if (!response.ok) throw new Error("Could not refresh model assignments");
+    const data = await response.json();
+    if (!isCurrentWorkspace(eventId)) return;
+    const { llm_model, global_llm_model, admin_agent_model } = buildSettingsFromResponse(settingsRef.current, data);
+    const models = { llm_model, global_llm_model, admin_agent_model };
+    setSettings(current => ({ ...current, ...models }));
+    setSavedSettings(current => ({ ...current, ...models }));
   };
 
   const fetchEmailStatus = async (eventId = selectedEventId) => {
@@ -6222,19 +4866,19 @@ export default function App() {
         throw new Error((data as any)?.error || "Failed to fetch email status");
       }
       const nextStatus = data as AdminEmailStatusResponse;
-      if (selectedEventIdRef.current !== eventId) return nextStatus;
+      if (!isCurrentWorkspace(eventId)) return nextStatus;
       setEmailStatus(nextStatus);
       return nextStatus;
     } catch (err) {
       console.error("Failed to fetch email status", err);
-      if (selectedEventIdRef.current === eventId) {
+      if (isCurrentWorkspace(eventId)) {
         setEmailStatus(null);
         const message = err instanceof Error ? err.message : "Failed to fetch email status";
         setEmailTestMessage(`Failed: ${message}`);
       }
       return null;
     } finally {
-      if (selectedEventIdRef.current === eventId) {
+      if (isCurrentWorkspace(eventId)) {
         setEmailStatusLoading(false);
       }
     }
@@ -6333,7 +4977,7 @@ export default function App() {
   };
 
   const fetchLlmUsageSummary = async (eventId = selectedEventId) => {
-    if (!canEditSettings) {
+    if (!canManageAI) {
       setLlmUsageSummary(null);
       setLlmUsageError("");
       return null;
@@ -6348,14 +4992,15 @@ export default function App() {
         throw new Error(data?.error || "Failed to fetch LLM usage summary");
       }
       const summary = data as LlmUsageSummary;
+      if (!isCurrentWorkspace(eventId)) return null;
       setLlmUsageSummary(summary);
       return summary;
     } catch (err) {
       console.error("Failed to fetch LLM usage summary", err);
-      setLlmUsageError(err instanceof Error ? err.message : "Failed to fetch LLM usage summary");
+      if (isCurrentWorkspace(eventId)) setLlmUsageError(err instanceof Error ? err.message : "Failed to fetch LLM usage summary");
       return null;
     } finally {
-      setLlmUsageLoading(false);
+      if (isCurrentWorkspace(eventId)) setLlmUsageLoading(false);
     }
   };
 
@@ -6380,17 +5025,17 @@ export default function App() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to fetch documents");
       }
-      if (selectedEventIdRef.current !== eventId) return [];
+      if (!isCurrentWorkspace(eventId)) return null;
       const rows = Array.isArray(data) ? data as EventDocumentRecord[] : [];
       setDocuments(rows);
       setSelectedDocumentForChunksId((prev) => prev && rows.some((document) => document.id === prev) ? prev : rows[0]?.id || "");
       return rows;
     } catch (err) {
       console.error("Failed to fetch documents", err);
-      setDocumentsMessage(err instanceof Error ? err.message : "Failed to fetch documents");
-      return [];
+      if (isCurrentWorkspace(eventId)) setDocumentsMessage(err instanceof Error ? err.message : "Failed to fetch documents");
+      return null;
     } finally {
-      setDocumentsLoading(false);
+      if (isCurrentWorkspace(eventId)) setDocumentsLoading(false);
     }
   };
 
@@ -6565,7 +5210,7 @@ export default function App() {
         throw new Error("Failed to fetch messages");
       }
       const data = await res.json();
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId)) return;
 
       const rawItems = Array.isArray(data)
         ? data
@@ -7486,7 +6131,7 @@ export default function App() {
     });
   };
 
-  const syncPublicChatHistory = async (options?: { afterId?: number; silent?: boolean }) => {
+  const syncPublicChatHistory = async (options?: { afterId?: number; silent?: boolean; signal?: AbortSignal }) => {
     if (!publicEventSlug || !publicChatSenderId) return null;
     const afterId = Math.max(0, options?.afterId ?? 0);
     try {
@@ -7494,11 +6139,12 @@ export default function App() {
       if (afterId > 0) {
         params.set("after_id", String(afterId));
       }
-      const res = await apiFetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}/chat/history?${params.toString()}`);
+      const res = await apiFetch(`/api/public/events/${encodeURIComponent(publicEventSlug)}/chat/history?${params.toString()}`, { signal: options?.signal });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to sync event chat");
       }
+      if (options?.signal?.aborted) return null;
       const payload = data as PublicEventChatHistoryResponse;
       const serverRows = Array.isArray(payload.items)
         ? payload.items
@@ -7842,15 +6488,12 @@ export default function App() {
 
   const saveAiSettings = async () => saveSettingsSubset([
     "global_system_prompt",
-    "global_llm_model",
-    "llm_model",
   ], "AI settings saved");
 
   const saveAgentSettings = async () => saveSettingsSubset([
     "public_bot_sms_consent_enabled",
     "admin_agent_enabled",
     "admin_agent_system_prompt",
-    "admin_agent_model",
     "admin_agent_report_tone",
     "admin_agent_default_event_id",
     "admin_agent_policy_read_event",
@@ -8181,11 +6824,13 @@ export default function App() {
   ) => {
     const append = Boolean(options.append);
     const preserveLoaded = Boolean(options.preserveLoaded);
+    if (!isCurrentWorkspace(eventId) || (preserveLoaded && registrationFetchPendingRef.current)) return;
     const query = options.query === undefined ? registrationSearchQueryRef.current : normalizeSearchQuery(options.query);
     const sortKey = options.sortKey || registrationSortKeyRef.current;
     const sortDirection = options.sortDirection || registrationSortDirectionRef.current;
     const status = options.status === undefined ? registrationStatusFilterRef.current : options.status;
     const requestId = ++registrationFetchSequenceRef.current;
+    registrationFetchPendingRef.current = requestId;
     const existingRows = registrationRowsRef.current;
     const offset = append ? existingRows.length : 0;
     if (append) setRegistrationLoadingMore(true);
@@ -8200,29 +6845,38 @@ export default function App() {
       });
       if (query) params.set("search", query);
       if (status !== "all") params.set("status", status);
-      const res = await apiFetch(`/api/registrations?${params.toString()}`);
-      if (!res.ok) {
-        throw new Error("Failed to fetch registrations");
+      const isCurrent = () => isCurrentWorkspace(eventId) &&
+        requestId === registrationFetchSequenceRef.current &&
+        query === registrationSearchQueryRef.current && sortKey === registrationSortKeyRef.current &&
+        sortDirection === registrationSortDirectionRef.current && status === registrationStatusFilterRef.current;
+      const loadPage = async (pageOffset: number) => {
+        params.set("offset", String(pageOffset));
+        const response = await apiFetch(`/api/registrations?${params.toString()}`);
+        if (!response.ok) throw new Error("Failed to fetch registrations");
+        const data = await response.json();
+        return { headers: response.headers, rows: Array.isArray(data) ? data as Registration[] : [] };
+      };
+      const page = await loadPage(offset);
+      if (!isCurrent()) return;
+      const rows = page.rows;
+      const nextRowsById = new Map((append ? existingRows : []).map(row => [row.id, row]));
+      for (const row of rows) nextRowsById.set(row.id, row);
+      let hasMore = page.headers.get("X-Registration-Has-More") === "true";
+      // Keep the loaded window fresh when records move between pages.
+      for (let pageOffset = REGISTRATION_PAGE_SIZE;
+        preserveLoaded && hasMore && pageOffset < existingRows.length;
+        pageOffset += REGISTRATION_PAGE_SIZE) {
+        const nextPage = await loadPage(pageOffset);
+        if (!isCurrent()) return;
+        for (const row of nextPage.rows) nextRowsById.set(row.id, row);
+        hasMore = nextPage.headers.get("X-Registration-Has-More") === "true";
       }
-      const data = await res.json();
-      if (selectedEventIdRef.current !== eventId || requestId !== registrationFetchSequenceRef.current) return;
-      const rows = Array.isArray(data) ? data as Registration[] : [];
-      const nextRows = append || preserveLoaded
-        ? (() => {
-            const seen = new Set<string>();
-            return [...(append ? existingRows : rows), ...(append ? rows : existingRows)]
-              .filter((row) => {
-                if (seen.has(row.id)) return false;
-                seen.add(row.id);
-                return true;
-              });
-          })()
-        : rows;
+      const nextRows = [...nextRowsById.values()];
       registrationRowsRef.current = nextRows;
       setRegistrations(nextRows);
 
       const headerNumber = (name: string, fallback: number) => {
-        const raw = res.headers.get(name);
+        const raw = page.headers.get(name);
         if (raw === null) return fallback;
         const value = Number(raw);
         return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
@@ -8233,7 +6887,7 @@ export default function App() {
         cancelled: headerNumber("X-Registration-Cancelled", append || preserveLoaded ? registrationCounts.cancelled : rows.filter((row) => row.status === "cancelled").length),
         checked_in: headerNumber("X-Registration-Checked-In", append || preserveLoaded ? registrationCounts.checked_in : rows.filter((row) => row.status === "checked-in").length),
       });
-      setRegistrationHasMore(res.headers.get("X-Registration-Has-More") === "true");
+      setRegistrationHasMore(hasMore);
       if (append) {
         setRegistrationVisibleCount((count) => count + REGISTRATION_PAGE_SIZE);
       } else if (!preserveLoaded) {
@@ -8251,7 +6905,8 @@ export default function App() {
     } catch (err) {
       console.error("Failed to fetch registrations", err);
     } finally {
-      if (append && requestId === registrationFetchSequenceRef.current) setRegistrationLoadingMore(false);
+      if (registrationFetchPendingRef.current === requestId) registrationFetchPendingRef.current = 0;
+      if (append && isCurrentWorkspace(eventId)) setRegistrationLoadingMore(false);
     }
   };
 
@@ -8286,13 +6941,14 @@ export default function App() {
 
   const fetchRegistrationChatBatches = async (eventId = selectedEventId, options?: { silent?: boolean }) => {
     if (!eventId) return;
+    const requestVersion = ++workspaceReadVersionsRef.current.batches;
     const silent = Boolean(options?.silent);
     if (!silent) setRegistrationChatBatchesLoading(true);
     try {
       const res = await apiFetch(`/api/registrations/chats?event_id=${encodeURIComponent(eventId)}`);
       const data = await res.json().catch(() => ([]));
       if (!res.ok) throw new Error(data?.error || "Failed to fetch registration chat batches");
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.batches) return;
       setRegistrationChatBatches(Array.isArray(data) ? data as RegistrationChatBatch[] : []);
     } catch (err) {
       console.error("Failed to fetch registration chat batches", err);
@@ -8304,6 +6960,7 @@ export default function App() {
 
   const fetchPublicInboxConversations = async (eventId = selectedEventId, options?: { silent?: boolean }) => {
     if (!eventId) return;
+    const requestVersion = ++workspaceReadVersionsRef.current.inbox;
     const silent = Boolean(options?.silent);
     if (!silent) {
       setPublicInboxLoading(true);
@@ -8315,7 +6972,7 @@ export default function App() {
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to fetch public inbox");
       }
-      if (selectedEventIdRef.current !== eventId) return;
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.inbox) return;
       const rawItems = Array.isArray((data as { items?: unknown[] }).items) ? (data as { items: unknown[] }).items : [];
       const items = rawItems
         .map((item) => normalizePublicInboxConversationSummary(item))
@@ -8349,6 +7006,7 @@ export default function App() {
       setPublicInboxConversationMessages([]);
       return;
     }
+    const requestVersion = ++workspaceReadVersionsRef.current.thread;
     const silent = Boolean(options?.silent);
     if (!silent) {
       setPublicInboxConversationLoading(true);
@@ -8364,7 +7022,7 @@ export default function App() {
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to fetch conversation");
       }
-      if (selectedEventIdRef.current !== eventId || selectedPublicInboxSenderIdRef.current !== senderId) return;
+      if (!isCurrentWorkspace(eventId) || requestVersion !== workspaceReadVersionsRef.current.thread || selectedPublicInboxSenderIdRef.current !== senderId) return;
       const normalizedConversation = normalizePublicInboxConversationSummary((data as PublicInboxConversationDetailResponse).conversation);
       const normalizedMessages = Array.isArray((data as PublicInboxConversationDetailResponse).messages)
         ? (data as PublicInboxConversationDetailResponse).messages
@@ -8410,6 +7068,10 @@ export default function App() {
       if (!res.ok) {
         throw new Error((data as { error?: string }).error || "Failed to update conversation status");
       }
+      if (!isCurrentWorkspace(selectedEventId) ||
+        selectedPublicInboxSenderIdRef.current !== selectedPublicInboxSenderId) return true;
+      workspaceReadVersionsRef.current.inbox++;
+      workspaceReadVersionsRef.current.thread++;
       const nextStatus = normalizePublicInboxConversationStatusValue((data as { conversation_status?: string }).conversation_status || status);
       setPublicInboxConversations((current) =>
         current.map((item) =>
@@ -8468,6 +7130,10 @@ export default function App() {
         throw new Error((data as { error?: string }).error || "Failed to send reply");
       }
 
+      if (!isCurrentWorkspace(selectedEventId) ||
+        selectedPublicInboxSenderIdRef.current !== selectedPublicInboxSenderId) return true;
+      workspaceReadVersionsRef.current.inbox++;
+      workspaceReadVersionsRef.current.thread++;
       const payload = data as PublicInboxReplyResponse;
       const normalizedStatus = normalizePublicInboxConversationStatusValue(payload.conversation_status);
       const normalizedMessage = normalizePublicInboxMessage(payload.message);
@@ -11189,7 +9855,6 @@ export default function App() {
             hasAnyUnsavedSettings={hasAnyUnsavedSettings}
             activeLlmModel={activeLlmModel}
             eventTokens={formatCompactNumber(selectedEventUsage?.total_tokens || 0)}
-            totalCost={formatUsdCost(overallLlmUsage?.estimated_cost_usd || 0)}
           />
         )}
       >
@@ -11476,13 +10141,13 @@ export default function App() {
               retrievalDebug={retrievalDebug}
               retrievalMessage={retrievalMessage}
               activeDocumentCount={documents.filter((document) => document.is_active).length}
+              canViewEventUsage={canManageAI}
               llmUsageCollapsed={isSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.contextLlmUsage)}
               onToggleLlmUsageCollapsed={() => toggleSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.contextLlmUsage)}
               onFetchLlmUsageSummary={fetchLlmUsageSummary}
               llmUsageLoading={llmUsageLoading}
               activeLlmModel={activeLlmModel}
               selectedEventUsage={selectedEventUsage}
-              overallLlmUsage={overallLlmUsage}
               llmUsageSummary={llmUsageSummary}
               llmUsageError={llmUsageError}
               formatCompactNumber={formatCompactNumber}
@@ -11903,12 +10568,24 @@ export default function App() {
               canManageUsers={canManageUsers}
               themeMode={themeMode}
               onThemeModeChange={setThemeMode}
+              showHelpBubble={showHelpBubble}
+              onShowHelpBubbleChange={visible => {
+                setShowHelpBubble(visible);
+                if (!visible) setHelpOpen(false);
+                try {
+                  window.localStorage.setItem(HELP_BUBBLE_STORAGE_KEY, visible ? "1" : "0");
+                } catch {
+                  // Apply the preference for this session when storage is unavailable.
+                }
+              }}
               onOpenTeamAccess={() => setActiveTab("team")}
               settings={settings}
               onSettingsChange={setSettings}
               aiSettingsDirty={aiSettingsDirty}
               llmModelsLoading={llmModelsLoading}
               onSaveAiSettings={saveAiSettings}
+              onModelsChanged={refreshModelAssignments}
+              canManageAI={canManageAI}
               saving={saving}
               llmModels={llmModels}
               selectedEvent={selectedEvent}
@@ -12034,7 +10711,7 @@ export default function App() {
         getEventStatusTone={getEventStatusTone}
         getEventStatusLabel={getEventStatusLabel}
         getRegistrationStatusTone={getRegistrationStatusTone}
-        helpContent={helpContent}
+        helpContent={showHelpBubble ? helpContent : null}
         helpOpen={helpOpen}
         onHelpOpenChange={setHelpOpen}
         isChatConsoleTab={isChatConsoleTab}

@@ -71,6 +71,7 @@ When ready to separate web and worker services:
 3. Both services must share the same `DATABASE_URL`, `REDIS_URL`, and app secrets.
 
 ## Runtime notes
+- Use Node.js 22.12 or newer for Puppeteer. CI uses Node.js 24. Check the Node version in both Railway service build logs before release.
 - Login and webhook rate limiting use Redis when available, with in-memory fallback.
 - Facebook inbound webhook events are deduplicated before processing.
 - Facebook bot replies and inbox admin ticket/reply actions are queued in `notification_deliveries` with retry/backoff; the worker must be running for delivery.

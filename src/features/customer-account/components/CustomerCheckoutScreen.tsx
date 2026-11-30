@@ -3,7 +3,7 @@ import { ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronRight, CreditCard,
 
 import { buildSpatialSeatLayout } from "../../direct-ticketing/seatMapLayout";
 import { buildCheckoutPriceOptions, isSellableCheckoutSeat, normalizedCheckoutPrice } from "../checkoutSelection";
-import { customerApi } from "./CustomerAccountScreen";
+import { customerApi } from "../customerApi";
 
 type CheckoutPerformance = {
   id: string;

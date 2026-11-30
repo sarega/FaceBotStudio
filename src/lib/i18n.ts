@@ -73,6 +73,7 @@ const THAI_LABELS: Record<string, string> = {
   "settings.language": "ภาษา",
   "settings.timezone": "เขตเวลา",
   "settings.appearance": "การแสดงผล",
+  "settings.showHelpBubble": "แสดงปุ่ม Help ในเบราว์เซอร์นี้",
   "settings.systemSetting": "ใช้การตั้งค่าของระบบ",
   "settings.myAccount": "บัญชีของฉัน",
   "settings.name": "ชื่อ",

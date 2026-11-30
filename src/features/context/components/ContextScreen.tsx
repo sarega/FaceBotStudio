@@ -43,6 +43,7 @@ type UsageTotals = {
   total_tokens: number;
   estimated_cost_usd: number;
   request_count: number;
+  unknown_cost_count: number;
 };
 
 type ContextScreenProps = {
@@ -122,13 +123,13 @@ type ContextScreenProps = {
   retrievalDebug: RetrievalDebugResponse | null;
   retrievalMessage: string;
   activeDocumentCount: number;
+  canViewEventUsage: boolean;
   llmUsageCollapsed: boolean;
   onToggleLlmUsageCollapsed: () => void;
   onFetchLlmUsageSummary: (eventId: string) => unknown;
   llmUsageLoading: boolean;
   activeLlmModel: string;
   selectedEventUsage: UsageTotals | null;
-  overallLlmUsage: UsageTotals | null;
   llmUsageSummary: LlmUsageSummary | null;
   llmUsageError: string;
   formatCompactNumber: (value: number) => string;
@@ -212,13 +213,13 @@ export function ContextScreen({
   retrievalDebug,
   retrievalMessage,
   activeDocumentCount,
+  canViewEventUsage,
   llmUsageCollapsed,
   onToggleLlmUsageCollapsed,
   onFetchLlmUsageSummary,
   llmUsageLoading,
   activeLlmModel,
   selectedEventUsage,
-  overallLlmUsage,
   llmUsageSummary,
   llmUsageError,
   formatCompactNumber,
@@ -1059,15 +1060,15 @@ export function ContextScreen({
             )}
           </div>
 
-          <div className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${llmUsageCollapsed ? "p-2.5 sm:p-3" : "p-3 sm:p-4"}`}>
+          {canViewEventUsage && <div className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${llmUsageCollapsed ? "p-2.5 sm:p-3" : "p-3 sm:p-4"}`}>
             <div className={`${llmUsageCollapsed ? "mb-0 items-center" : "mb-3 items-start"} flex flex-col gap-2 sm:flex-row sm:justify-between`}>
               <div>
                 <h3 className="flex items-center gap-2 text-lg font-semibold">
                   <Activity className="h-5 w-5 text-blue-600" />
-                  LLM Usage
+                  Event AI Usage
                 </h3>
                 {!llmUsageCollapsed && (
-                  <p className="text-sm text-slate-500">Track token burn and estimated spend per event before turning this into credits.</p>
+                  <p className="text-sm text-slate-500">Review this event’s recorded tokens and costs. Organization totals are in AI Management.</p>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -1103,21 +1104,12 @@ export function ContextScreen({
                       {formatCompactNumber(selectedEventUsage?.total_tokens || 0)} tokens
                     </p>
                     <p className="mt-1 text-[11px] leading-relaxed text-blue-700">
-                      {formatUsdCost(selectedEventUsage?.estimated_cost_usd || 0)} across {formatCompactNumber(selectedEventUsage?.request_count || 0)} requests
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-600">All Workspaces</p>
-                    <p className="mt-1 text-sm font-semibold leading-snug text-emerald-900">
-                      {formatCompactNumber(overallLlmUsage?.total_tokens || 0)} tokens
-                    </p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-emerald-700">
-                      {formatUsdCost(overallLlmUsage?.estimated_cost_usd || 0)} across {formatCompactNumber(overallLlmUsage?.request_count || 0)} requests
+                      {selectedEventUsage ? `${formatUsdCost(selectedEventUsage.estimated_cost_usd)} recorded · ${formatCompactNumber(selectedEventUsage.unknown_cost_count)} unknown · ${formatCompactNumber(selectedEventUsage.request_count)} requests` : "Refresh to load usage"}
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-2">
+                <div className="mt-4 grid grid-cols-1 gap-3 ">
                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Top Models In Event</p>
@@ -1135,31 +1127,7 @@ export function ContextScreen({
                             </div>
                             <div className="text-right">
                               <p className="text-xs font-semibold text-slate-900">{formatCompactNumber(item.total_tokens)} tk</p>
-                              <p className="text-[11px] text-slate-500">{formatUsdCost(item.estimated_cost_usd)}</p>
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Top Models Overall</p>
-                      <span className="text-xs font-medium text-slate-500">{llmUsageSummary?.overall_models.length || 0}</span>
-                    </div>
-                    <div className="mt-3 space-y-2">
-                      {(llmUsageSummary?.overall_models.length || 0) === 0 ? (
-                        <p className="text-xs text-slate-500">No global usage captured yet.</p>
-                      ) : (
-                        llmUsageSummary?.overall_models.map((item) => (
-                          <div key={`all-model-${item.provider}-${item.model}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-slate-900">{item.model}</p>
-                              <p className="text-[11px] text-slate-500">{formatCompactNumber(item.request_count)} requests</p>
-                            </div>
-                            <div className="text-right">
-                              <p className="text-xs font-semibold text-slate-900">{formatCompactNumber(item.total_tokens)} tk</p>
-                              <p className="text-[11px] text-slate-500">{formatUsdCost(item.estimated_cost_usd)}</p>
+                              <p className="text-[11px] text-slate-500">{formatUsdCost(item.estimated_cost_usd)}{item.unknown_cost_count > 0 && ` · ${item.unknown_cost_count} unknown`}</p>
                             </div>
                           </div>
                         ))
@@ -1176,7 +1144,7 @@ export function ContextScreen({
                 )}
               </>
             )}
-          </div>
+          </div>}
         </div>
       </div>
     </motion.div>

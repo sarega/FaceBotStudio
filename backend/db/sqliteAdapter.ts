@@ -1,3 +1,5 @@
+import { claimPaidSlipScan, finishPaidSlipScan, pendingPaidSlipScansSql, PAID_SLIP_SCAN_LEASE_MS, type PaidSlipScan, type PaidSlipScanTarget } from "./paidRegistration";
+import { eventModelAssignmentsSql, mapLlmUsageModelSummaryRow, mapLlmUsageTotalsRow } from "./readModels";
 import type { PaidCarpoolUpdate } from "../carpoolPlan";
 import { listCoupons, upsertCoupon, deleteCoupon, applyCoupon, type CouponInput } from "./paidCoupons";
 import { paidCarpoolPlan, paidRoomingPlan, type PaidRoomingUpdate, readPaidAdminBooking, managePaidBooking, type PaidAdminAction, readPaidEventSummary, readPaidRegistrationReport, listPaidAttendeeRoster, createPaidMessengerDraft, confirmPaidMessengerDraft, type PaidMessengerDraftInput, type PaidMessengerConfirmInput, readPaidMessengerStatus, createPaidMessengerLinkToken, exchangePaidMessengerLinkToken, unlinkPaidMessenger, readPaidMessengerCustomer, listPaidReviewQueue, listDailyPaidTransfers, readPaidCredential, checkInPaidCredential, readPaidPaymentInstructions, reviewPaidProof, type PaidReviewInput, type PaidReviewSortOrder, readPaidProof, submitPaidProof, type PaidProofInput, OWNED_BOOKING_LIST_SQL, serializePaidBookingList, createPaidBooking, expirePaidBookings, readPaidCatalog, readOwnedPaidBooking, readPaidCreditBalance, cancelOwnedPaidBooking, reinstateOwnedPaidBooking, readPaidSettings, savePaidSettings, PaidBookingError, type PaidSettingsInput, type PaidBookingInput, type PaidCommand, type PaidRow } from "./paidRegistration";
@@ -57,9 +59,8 @@ import type {
   CustomerNotificationPreferencesRow,
   UpdateCustomerNotificationPreferencesInput,
   NotificationDeliveryRow,
-  LlmUsageModelSummaryRow,
   LlmUsageSummaryRow,
-  LlmUsageTotalsRow,
+  EventModelAssignmentRow,
   OrganizerProfileRow,
   OrganizerFinancialProfileRow,
   UpdateOrganizerFinancialProfileInput,
@@ -164,36 +165,12 @@ function parseEmbeddingVector(value: unknown) {
   }
 }
 
-function emptyLlmUsageTotals(): LlmUsageTotalsRow {
-  return {
-    request_count: 0,
-    prompt_tokens: 0,
-    completion_tokens: 0,
-    total_tokens: 0,
-    estimated_cost_usd: 0,
-    last_used_at: null,
-  };
-}
-
-function mapLlmUsageTotalsRow(row?: Record<string, unknown>) {
-  if (!row) return emptyLlmUsageTotals();
-  return {
-    request_count: Number(row.request_count || 0),
-    prompt_tokens: Number(row.prompt_tokens || 0),
-    completion_tokens: Number(row.completion_tokens || 0),
-    total_tokens: Number(row.total_tokens || 0),
-    estimated_cost_usd: Number(row.estimated_cost_usd || 0),
-    last_used_at: typeof row.last_used_at === "string" ? row.last_used_at : null,
-  } satisfies LlmUsageTotalsRow;
-}
-
-function mapLlmUsageModelSummaryRow(row: Record<string, unknown>) {
-  return {
-    provider: String(row.provider || "openrouter"),
-    model: String(row.model || ""),
-    ...mapLlmUsageTotalsRow(row),
-  } satisfies LlmUsageModelSummaryRow;
-}
+const llmCostKnownSql = `COALESCE(
+  CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.cost_known') END,
+  estimated_cost_usd > 0
+)`;
+const llmUnknownCostCountSql = `COUNT(CASE WHEN NOT (${llmCostKnownSql}) THEN 1 END) AS unknown_cost_count`;
+const llmUsageScopeSql = "event_id IN (SELECT id FROM events WHERE organizer_id = ?)";
 
 function mapRegistrationEmailDeliveryRow(row?: Record<string, unknown>) {
   if (!row) return null;
@@ -1495,7 +1472,7 @@ export class SqliteAppDatabase implements AppDatabase {
     await this.deleteExpiredCustomerAccountTokens();
 
     this.db.transaction(() => {
-      for (const name of ["040_paid_registration_core.sql", "042_paid_payment_evidence.sql", "043_paid_admission.sql", "044_paid_receiver_snapshot.sql", "045_paid_messenger_identity.sql", "046_paid_messenger_drafts.sql", "047_paid_messenger_booking_origin.sql", "048_paid_seminar_forms.sql", "049_paid_refunds.sql", "069_paid_surplus_settlements.sql", "050_paid_external_payment.sql", "051_paid_payment_display.sql"]) {
+      for (const name of ["040_paid_registration_core.sql", "042_paid_payment_evidence.sql", "043_paid_admission.sql", "044_paid_receiver_snapshot.sql", "045_paid_messenger_identity.sql", "046_paid_messenger_drafts.sql", "047_paid_messenger_booking_origin.sql", "048_paid_seminar_forms.sql", "049_paid_refunds.sql", "069_paid_surplus_settlements.sql", "070_paid_slip_auto_scan.sql", "050_paid_external_payment.sql", "051_paid_payment_display.sql"]) {
         if (name === "050_paid_external_payment.sql" && (this.db.pragma("table_info(paid_event_settings)") as { name: string }[]).some((column) => column.name === "payment_mode")) continue;
         const migration = readFileSync(new URL(`./migrations/${name}`, import.meta.url), "utf8");
         this.db.exec(name === "042_paid_payment_evidence.sql"
@@ -1834,6 +1811,19 @@ export class SqliteAppDatabase implements AppDatabase {
     });
   }
 
+  async claimPaidSlipScan(target: PaidSlipScanTarget, retry = false, organizationId?: string) {
+    return this.runPaidCommand(target.eventId, ownerId =>
+      organizationId && ownerId !== organizationId ? (function* () { return undefined; })() : claimPaidSlipScan(target, retry));
+  }
+
+  async finishPaidSlipScan(target: PaidSlipScanTarget, token: string, result: Omit<PaidSlipScan, "status"> | null) {
+    return this.runPaidCommand(target.eventId, () => finishPaidSlipScan(target, token, result));
+  }
+
+  async listPendingPaidSlipScans(): Promise<PaidSlipScanTarget[]> {
+    return this.db.prepare(pendingPaidSlipScansSql).all(Date.now() - PAID_SLIP_SCAN_LEASE_MS) as PaidSlipScanTarget[];
+  }
+
   async purgeExpiredPaidProofImages(cutoffMs: number, limit: number): Promise<number> {
     if (!Number.isSafeInteger(cutoffMs) || cutoffMs < 1 ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw new Error("invalid_retention_sweep");
@@ -1992,6 +1982,10 @@ export class SqliteAppDatabase implements AppDatabase {
 
     const globalRow = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value?: string } | undefined;
     return globalRow?.value;
+  }
+
+  async listEventModelAssignments(organizationId: string): Promise<EventModelAssignmentRow[]> {
+    return this.db.prepare(eventModelAssignmentsSql("?")).all(organizationId) as EventModelAssignmentRow[];
   }
 
   async getEventSettingUpdatedAt(eventId: string, key: string) {
@@ -4892,25 +4886,25 @@ export class SqliteAppDatabase implements AppDatabase {
     );
   }
 
-  async getLlmUsageDetails(){
-    const daily = this.db.prepare(`SELECT strftime('%Y-%m-%d',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 31`).all() as Record<string,unknown>[];
-    const monthly = this.db.prepare(`SELECT strftime('%Y-%m',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY 1 ORDER BY 1 DESC LIMIT 12`).all() as Record<string,unknown>[];
-    const sources = this.db.prepare(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd FROM llm_usage_events GROUP BY source ORDER BY estimated_cost_usd DESC`).all() as Record<string,unknown>[];
-    const recent = this.db.prepare(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,estimated_cost_usd,created_at FROM llm_usage_events ORDER BY created_at DESC,id DESC LIMIT 100`).all() as Record<string,unknown>[];
+  async getLlmUsageDetails(organizationId: string){
+    const daily = this.db.prepare(`SELECT strftime('%Y-%m-%d',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY 1 ORDER BY 1 DESC LIMIT 31`).all(organizationId) as Record<string,unknown>[];
+    const monthly = this.db.prepare(`SELECT strftime('%Y-%m',created_at,'+7 hours') AS period,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY 1 ORDER BY 1 DESC LIMIT 12`).all(organizationId) as Record<string,unknown>[];
+    const sources = this.db.prepare(`SELECT source,COUNT(*) AS request_count,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens,COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, ${llmUnknownCostCountSql} FROM llm_usage_events WHERE ${llmUsageScopeSql} GROUP BY source ORDER BY estimated_cost_usd DESC`).all(organizationId) as Record<string,unknown>[];
+    const recent = this.db.prepare(`SELECT id,event_id,source,provider,model,prompt_tokens,completion_tokens,total_tokens,CASE WHEN ${llmCostKnownSql} THEN estimated_cost_usd END AS estimated_cost_usd,created_at FROM llm_usage_events WHERE ${llmUsageScopeSql} ORDER BY created_at DESC,id DESC LIMIT 100`).all(organizationId) as Record<string,unknown>[];
     return {daily,monthly,sources,recent};
   }
 
-  async getLlmUsageSummary(eventId?: string) {
+  async getLlmUsageSummary(organizationId: string, eventId?: string) {
     const overallRow = this.db.prepare(
       `SELECT
         COUNT(*) AS request_count,
         COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
         COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
         COALESCE(SUM(total_tokens), 0) AS total_tokens,
-        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
         MAX(created_at) AS last_used_at
-       FROM llm_usage_events`,
-    ).get() as Record<string, unknown> | undefined;
+       FROM llm_usage_events WHERE ${llmUsageScopeSql}`,
+    ).get(organizationId) as Record<string, unknown> | undefined;
 
     const selectedEventRow = eventId
       ? this.db.prepare(
@@ -4919,11 +4913,11 @@ export class SqliteAppDatabase implements AppDatabase {
             COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
             COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
             COALESCE(SUM(total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
             MAX(created_at) AS last_used_at
            FROM llm_usage_events
-           WHERE event_id = ?`,
-        ).get(String(eventId || "").trim()) as Record<string, unknown> | undefined
+           WHERE ${llmUsageScopeSql} AND event_id = ?`,
+        ).get(organizationId, eventId.trim()) as Record<string, unknown> | undefined
       : undefined;
 
     const overallModels = this.db.prepare(
@@ -4934,13 +4928,14 @@ export class SqliteAppDatabase implements AppDatabase {
         COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
         COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
         COALESCE(SUM(total_tokens), 0) AS total_tokens,
-        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+        COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
         MAX(created_at) AS last_used_at
        FROM llm_usage_events
+       WHERE ${llmUsageScopeSql}
        GROUP BY provider, model
        ORDER BY total_tokens DESC, estimated_cost_usd DESC, request_count DESC
        LIMIT 5`,
-    ).all() as Array<Record<string, unknown>>;
+    ).all(organizationId) as Array<Record<string, unknown>>;
 
     const selectedEventModels = eventId
       ? this.db.prepare(
@@ -4951,14 +4946,14 @@ export class SqliteAppDatabase implements AppDatabase {
             COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
             COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
             COALESCE(SUM(total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd, ${llmUnknownCostCountSql},
             MAX(created_at) AS last_used_at
            FROM llm_usage_events
-           WHERE event_id = ?
+           WHERE ${llmUsageScopeSql} AND event_id = ?
            GROUP BY provider, model
            ORDER BY total_tokens DESC, estimated_cost_usd DESC, request_count DESC
            LIMIT 5`,
-        ).all(String(eventId || "").trim()) as Array<Record<string, unknown>>
+        ).all(organizationId, eventId.trim()) as Array<Record<string, unknown>>
       : [];
 
     return {
