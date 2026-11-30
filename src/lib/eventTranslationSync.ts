@@ -6,6 +6,16 @@ import {
 
 export const initialEventTranslation: EventTranslation = { fields: {}, sourceFingerprint: "", published: false };
 
+export function publishFirstGeneratedEventTranslation(previous: EventTranslation, next: EventTranslation): EventTranslation {
+  if (previous.published || previous.sourceFingerprint || previous.publishedFields ||
+      Object.values(previous.fields).some(value => value.trim()) ||
+      Object.keys(next.suggestions ?? {}).length ||
+      !Object.values(next.fields).some(value => value.trim())) {
+    return next;
+  }
+  return { ...next, published: true, publishedFields: { ...next.fields } };
+}
+
 export function eventTranslationTargets(primary: string, translations: EventLocalizations): [string, EventTranslation][] {
   if (!primary) return [];
   const configured = Object.entries(translations).filter(([locale]) => locale !== primary);

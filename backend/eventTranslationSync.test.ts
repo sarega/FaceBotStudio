@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { eventContentFingerprint, localizeEventSettings, parseEventLocalizations } from "../src/lib/eventLocalization";
 import {
-  eventTranslationTargets, initialEventTranslation, matchTranslationBlocks, resolveEventTranslationSuggestion, saveManualTranslation, syncEventTranslation,
+  eventTranslationTargets, initialEventTranslation, matchTranslationBlocks, publishFirstGeneratedEventTranslation,
+  resolveEventTranslationSuggestion, saveManualTranslation, syncEventTranslation,
 } from "../src/lib/eventTranslationSync";
 
 test("a first save can generate all the populated fields in the default or configured languages", async () => {
@@ -17,6 +18,15 @@ test("a first save can generate all the populated fields in the default or confi
     },
   });
   assert.deepEqual(translated.fields, { event_name: "Title", event_public_summary: "Summary", event_travel: "Travel directions" });
+  const published = publishFirstGeneratedEventTranslation(current, translated);
+  const settings = { ...source, event_content_language: "th", event_translations_json: JSON.stringify({ en: published }) };
+  const english = localizeEventSettings(settings, "en");
+  assert.equal(english.event_name, "Title");
+  assert.equal(english.event_public_summary, "Summary");
+  assert.equal(english.event_travel, "Travel directions");
+  assert.equal(localizeEventSettings(settings, "th").event_name, source.event_name);
+  assert.equal(publishFirstGeneratedEventTranslation(translated, translated), translated);
+  assert.equal(publishFirstGeneratedEventTranslation(current, { ...translated, fields: {} }).published, false);
   const configured = { en: translated, zh: initialEventTranslation, ja: { ...initialEventTranslation, autoUpdate: false } };
   assert.deepEqual(eventTranslationTargets("th", configured).map(([target]) => target), ["en", "zh"]);
   assert.deepEqual(eventTranslationTargets("en", {}).map(([target]) => target), ["th"]);
