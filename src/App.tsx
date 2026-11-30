@@ -9641,15 +9641,15 @@ export default function App() {
   if (isPublicEventRoute) {
     const contentLanguages = publicEventPage?.event.content_languages ?? [];
     const contentLanguage = publicEventPage?.event.content_language;
-    const publicPageLocale = contentLanguage === "th" || contentLanguage === "en" ? contentLanguage : attendeeLocale;
+    const hasMultilingualContent = contentLanguages.length > 1;
+    const publicPageLocale = hasMultilingualContent && (contentLanguage === "th" || contentLanguage === "en")
+      ? contentLanguage : attendeeLocale;
     const selectedContentLanguage = contentLanguages.includes(requestedEventLocale) ? requestedEventLocale : contentLanguage;
     return (
       <PublicEventPageScreen
         locale={publicPageLocale}
-        languageControl={contentLanguages.length === 0 ? attendeeLanguageControl
-          : contentLanguages.length === 1 ? null
-          : contentLanguages.includes("th") && contentLanguages.includes("en") && contentLanguages.length === 2
-            ? attendeeLanguageControl
+        languageControl={!hasMultilingualContent || (contentLanguages.length === 2 && contentLanguages.includes("th") && contentLanguages.includes("en"))
+          ? attendeeLanguageControl
           : <select className="public-page-control rounded-lg border px-2 py-1 text-sm" aria-label="Event language"
               value={selectedContentLanguage} onChange={event => {
                 const locale = event.target.value;
