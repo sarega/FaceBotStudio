@@ -1,3 +1,4 @@
+import { buildStaffRequestInit } from "./features/workspace/staffRequest";
 import { lazy, Suspense, useDeferredValue, useMemo, useState, useEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useWorkspaceDataLifecycle } from "./features/workspace/useWorkspaceDataLifecycle";
 import { useDesktopNotifications } from "./features/notifications/useDesktopNotifications";
@@ -89,7 +90,7 @@ import { AdminWorkspaceFrame } from "./components/layout/AdminWorkspaceFrame";
 import { AdminWorkspaceHeader } from "./components/layout/AdminWorkspaceHeader";
 import { AdminWorkspaceSidebar } from "./components/layout/AdminWorkspaceSidebar";
 import { RolePreviewControl } from "./components/layout/RolePreviewControl";
-import { isStaffPreviewRole, readRolePreview, ROLE_PREVIEW_EVENT_HEADER, ROLE_PREVIEW_HEADER, type PreviewRole } from "./lib/rolePreview";
+import { readRolePreview, type PreviewRole } from "./lib/rolePreview";
 import { ALL_USER_ROLES, isEventAssignedRole } from "./lib/staffRoles";
 import { CustomerPreviewProvider } from "./features/customer-account/customerApi";
 import { WorkspaceInsightsDock } from "./components/layout/WorkspaceInsightsDock";
@@ -877,9 +878,6 @@ const ADMIN_AGENT_IMAGE_MAX_BYTES = 6 * 1024 * 1024;
 const ADMIN_AGENT_ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const PUBLIC_CHAT_IMAGE_MAX_BYTES = 6 * 1024 * 1024;
 const PUBLIC_CHAT_ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const CSRF_COOKIE_NAME = "fbs_csrf";
-const CSRF_HEADER_NAME = "x-csrf-token";
-const UNSAFE_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const INITIAL_CHECKIN_TOKEN =
   typeof window !== "undefined"
     ? new URLSearchParams(window.location.search).get("checkin_token")?.trim() || ""
@@ -3304,46 +3302,8 @@ export default function App() {
       ).slice(0, 6)
     : [];
 
-  const readCookieValue = (name: string) => {
-    if (typeof document === "undefined") return "";
-    const prefix = `${name}=`;
-    const segments = document.cookie ? document.cookie.split(";") : [];
-    for (const segment of segments) {
-      const trimmed = segment.trim();
-      if (!trimmed.startsWith(prefix)) continue;
-      const rawValue = trimmed.slice(prefix.length);
-      try {
-        return decodeURIComponent(rawValue);
-      } catch {
-        return rawValue;
-      }
-    }
-    return "";
-  };
-
-  const appendCsrfHeader = (init?: RequestInit) => {
-    const method = String(init?.method || "GET").toUpperCase();
-    if (!UNSAFE_HTTP_METHODS.has(method)) {
-      return init;
-    }
-
-    const csrfToken = readCookieValue(CSRF_COOKIE_NAME);
-    if (!csrfToken) {
-      return init;
-    }
-
-    const headers = new Headers(init?.headers || undefined);
-    if (!headers.has(CSRF_HEADER_NAME)) {
-      headers.set(CSRF_HEADER_NAME, csrfToken);
-    }
-    return {
-      ...(init || {}),
-      headers,
-    } satisfies RequestInit;
-  };
-
   const apiFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const res = await fetch(input, staffRequestInit(init));
+    const res = await fetch(input, buildStaffRequestInit(rolePreview, init));
     if (res.status === 401 && !checkinAccessMode) {
       setOwnerPreviewAccess(false);
       setAuthStatus("unauthenticated");
@@ -3352,15 +3312,6 @@ export default function App() {
       stopQrScanner();
     }
     return res;
-  };
-
-  const staffRequestInit = (init?: RequestInit) => {
-    const request = appendCsrfHeader(init);
-    if (!isStaffPreviewRole(rolePreview.role)) return request;
-    const headers = new Headers(request?.headers);
-    headers.set(ROLE_PREVIEW_HEADER, rolePreview.role);
-    if (rolePreview.eventId) headers.set(ROLE_PREVIEW_EVENT_HEADER, rolePreview.eventId);
-    return { ...request, headers, cache: "no-store" as const };
   };
 
   const switchRolePreview = (role: PreviewRole | null) => {
@@ -3388,7 +3339,7 @@ export default function App() {
   };
 
   const fetchCurrentUser = async (preview = false) => {
-    const res = await fetch("/api/auth/me", preview ? staffRequestInit() : { cache: "no-store" });
+    const res = await fetch("/api/auth/me", preview ? buildStaffRequestInit(rolePreview) : { cache: "no-store" });
     if (!res.ok) {
       throw new Error("Not authenticated");
     }

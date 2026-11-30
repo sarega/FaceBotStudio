@@ -1,3 +1,6 @@
+import { registerDirectPaymentWebhook } from "./backend/routes/directPaymentWebhook";
+import { registerPaidBookingMutationRoutes } from "./backend/routes/paidBookingMutations";
+import { launchTicketBrowser } from "./backend/services/ticketBrowser";
 import { registerChannelCatalogRoutes } from "./backend/routes/channelCatalog";
 import { registerCustomerAccountRoutes } from "./backend/routes/customerAccount";
 import { registerRegistrationReadRoutes } from "./backend/routes/registrationRead";
@@ -11306,41 +11309,6 @@ function parsePaymentReceiverSnapshot(value: unknown) {
 
 let cachedTicketFontCssForHtml: string | null = null;
 
-function resolvePuppeteerExecutablePath() {
-  const candidates = [
-    String(process.env.PUPPETEER_EXECUTABLE_PATH || "").trim(),
-    String(process.env.CHROME_BIN || "").trim(),
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-  ].filter(Boolean);
-  return candidates.find((candidate) => existsSync(candidate));
-}
-
-async function launchTicketBrowser() {
-  const puppeteerModule = await import("puppeteer");
-  const puppeteer = (puppeteerModule as any).default || puppeteerModule;
-  let bundledPath = "";
-  try {
-    bundledPath = typeof puppeteer.executablePath === "function" ? String(puppeteer.executablePath() || "").trim() : "";
-  } catch {
-    bundledPath = "";
-  }
-  const candidates = [resolvePuppeteerExecutablePath() || "", bundledPath && existsSync(bundledPath) ? bundledPath : "", ""]
-    .filter((candidate, index, all) => all.indexOf(candidate) === index);
-  let lastError: unknown;
-  for (const executablePath of candidates) {
-    const launchOptions: Record<string, unknown> = { headless: true, timeout: 12_000, args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"] };
-    if (executablePath) launchOptions.executablePath = executablePath;
-    try {
-      return { puppeteer, browser: await puppeteer.launch(launchOptions) };
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw lastError || new Error("No usable Chromium executable found");
-}
-
 function buildEmbeddedTicketFontCss() {
   if (cachedTicketFontCssForHtml) return cachedTicketFontCssForHtml;
 
@@ -11570,7 +11538,7 @@ function renderTicketHtmlForScreenshot(reg: RegistrationRow, settings: Record<st
 
 async function renderTicketPngScreenshotBuffer(reg: RegistrationRow, settings: Record<string, string>, qrDataUrl: string) {
   const html = renderTicketHtmlForScreenshot(reg, settings, qrDataUrl);
-  const { puppeteer, browser } = await launchTicketBrowser();
+  const { browser } = await launchTicketBrowser();
 
   try {
     const page = await browser.newPage();
@@ -17707,58 +17675,13 @@ async function startServer() {
     },
   );
 
-  app.post("/api/webhook/direct-payments", async (req: AuthenticatedRequest, res) => {
-    const secret = String(process.env.DIRECT_PAYMENT_WEBHOOK_SECRET || "").trim();
-    if (!secret) return res.status(503).json({ error: "Direct payment webhook is not configured" });
-    const providedSignature = String(req.headers["x-direct-payment-signature"] || "").trim().replace(/^sha256=/i, "");
-    const expectedSignature = createHmac("sha256", secret).update((req as RawBodyRequest).rawBody || Buffer.alloc(0)).digest("hex");
-    const expectedBuffer = Buffer.from(expectedSignature);
-    const providedBuffer = Buffer.from(providedSignature);
-    if (expectedBuffer.length !== providedBuffer.length || !timingSafeEqual(expectedBuffer, providedBuffer)) {
-      await recordSecurityEvent(req, "direct_payment.webhook_signature_rejected");
-      return res.status(401).json({ error: "Invalid webhook signature" });
-    }
-    const body = readObjectBody(req);
-    const ticketId = String(body.ticket_id || "").trim();
-    const transactionReference = String(body.transaction_reference || "").trim().slice(0, 255);
-    const ticket = ticketId ? await appDb.getDirectTicketById(ticketId) : undefined;
-    if (!ticket) return res.status(404).json({ error: "Direct ticket not found" });
-    if (ticket.status === "issued" && ticket.payment_reference === transactionReference) {
-      return res.json({ status: "already_verified", ticket_id: ticket.id });
-    }
-    const paidAt = Date.parse(String(body.paid_at || ""));
-    const createdAt = Date.parse(ticket.created_at);
-    const proofSubmittedAt = Date.parse(ticket.payment_proof_submitted_at || "");
-    const ticketEvent = await appDb.getEventById(ticket.event_id);
-    const ticketSettings = ticketEvent ? await getSettingsMap(ticketEvent.id) : {};
-    const ticketProfile = ticketEvent ? await resolveEventOrganizerFinancialProfile(ticketEvent, ticketSettings) : undefined;
-    const expectedReceiver = resolveOrganizerPaymentConfig(ticketProfile).receiver_id.replace(/\D/g, "");
-    const receivedReceiver = String(body.receiver_id || "").replace(/\D/g, "");
-    const reasons = [
-      body.status !== "verified" ? "provider_status" : "",
-      Math.abs(Number(body.amount) - ticket.price_amount) > 0.009 ? "amount" : "",
-      !expectedReceiver || receivedReceiver !== expectedReceiver ? "receiver" : "",
-      !transactionReference ? "transaction_reference" : "",
-      !Number.isFinite(paidAt) || paidAt < createdAt - 5 * 60_000 || (Number.isFinite(proofSubmittedAt) && paidAt > proofSubmittedAt + 5 * 60_000) ? "transaction_time" : "",
-    ].filter(Boolean);
-    if (reasons.length) {
-      await recordAudit(req, "direct_payment.queued_for_review", "direct_ticket", ticket.id, { event_id: ticket.event_id, reasons });
-      return res.status(202).json({ status: "manual_review", reasons });
-    }
-    try {
-      const verified = await appDb.updateDirectTicketPayment(ticket.id, { payment_status: "verified", payment_reference: transactionReference });
-      if (!verified || verified.status !== "issued") return res.status(409).json({ error: "Ticket is no longer payable" });
-      await recordAudit(req, "direct_payment.auto_verified", "direct_ticket", verified.id, { event_id: verified.event_id, transaction_reference: transactionReference });
-      await sendDirectTicketDecisionEmail(verified);
-      return res.json({ status: "verified", ticket_id: verified.id });
-    } catch (error) {
-      if ((error as { code?: string }).code === "23505" || /unique|duplicate_reference_or_proof/i.test(String((error as Error)?.message || ""))) {
-        await recordAudit(req, "direct_payment.duplicate_reference_rejected", "direct_ticket", ticket.id, { event_id: ticket.event_id, transaction_reference: transactionReference });
-        return res.status(409).json({ error: "Transaction reference has already been used" });
-      }
-      console.error("Failed to process direct payment webhook:", error);
-      return res.status(500).json({ error: "Failed to process payment notification" });
-    }
+  registerDirectPaymentWebhook(app, {
+    appDb, readObjectBody, recordSecurityEvent, recordAudit, sendDirectTicketDecisionEmail,
+    resolveReceiverId: async event => {
+      const settings = await getSettingsMap(event.id);
+      const profile = await resolveEventOrganizerFinancialProfile(event, settings);
+      return resolveOrganizerPaymentConfig(profile).receiver_id;
+    },
   });
 
   const paidSettingsPath = "/api/events/:eventId/paid-registration/settings";
@@ -18479,103 +18402,7 @@ async function startServer() {
     },
   );
 
-  app.post("/api/events/:eventId/paid-registration/bookings/:id/manage",
-    requireRoles(["owner", "admin"]), paidSettingsScope, async (req: AuthenticatedRequest, res) => {
-      const body = readObjectBody(req);
-      const action = String(body.action || "");
-      const key = req.get("Idempotency-Key")?.trim() || "";
-      if (!["extend","cancel","reinstate","refund","credit","correct_price","payment_notice","apply_coupon","flag_price","clear_price_flag","set_attendee_phone","revoke_slip","correct_slip_amount","edit_registration_answer","set_registration_field_lock","settle_surplus","adjust_room","correct_slip_date"].includes(action) ||
-          !key || key.length > 128 || !Number.isSafeInteger(body.version) ||
-          typeof body.reason !== "string" || !body.reason.trim() || body.reason.length > 1000 ||
-          (["extend","reinstate","revoke_slip"].includes(action) && (!Number.isSafeInteger(body.hold_minutes) ||
-            Number(body.hold_minutes) < 5 || Number(body.hold_minutes) > 43200)) ||
-          (["correct_price", "flag_price", "clear_price_flag", "set_attendee_phone"].includes(action) &&
-            (typeof body.attendee_id !== "string" || !body.attendee_id.trim() || body.attendee_id.length > 128)) ||
-          (["revoke_slip","correct_slip_amount"].includes(action) && (typeof body.attempt_id !== "string" || !body.attempt_id.trim() || body.attempt_id.length>128)) ||
-          (action === "correct_slip_amount" && (!Number.isSafeInteger(body.slip_amount_minor)||Number(body.slip_amount_minor)<1||Number(body.slip_amount_minor)>2147483647)) ||
-          (action === "set_registration_field_lock" && (typeof body.answer_key!=="string" || typeof body.field_locked!=="boolean" || (body.attendee_id!==undefined&&(typeof body.attendee_id!=="string"||!body.attendee_id||body.attendee_id.length>128)))) ||
-          (action === "edit_registration_answer" && (typeof body.answer_key!=="string" || typeof body.answer_value!=="string" || body.answer_value.length>500 || (body.attendee_id!==undefined&&(typeof body.attendee_id!=="string"||!body.attendee_id||body.attendee_id.length>128)))) ||
-          (action === "set_attendee_phone" && !isOptionalAttendeePhone(body.attendee_phone)) ||
-          (action === "correct_price" && !Number.isSafeInteger(body.unit_minor)) ||
-          (action === "apply_coupon" && (typeof body.coupon_code !== "string" || body.coupon_code.length > 64)) ||
-          (action === "refund" && (typeof body.refund_reference !== "string" || !body.refund_reference.trim()))) {
-        return res.status(400).json({ error: "invalid_admin_action" });
-      }
-      try {
-        const result = await appDb.managePaidBooking({
-          eventId:req.eventScope!.eventId,bookingId:req.params.id,organizationId:req.auth!.user.organization_id,
-          actorId:req.auth!.user.id,key,version:Number(body.version),
-          action:action as "extend"|"cancel"|"reinstate"|"refund"|"credit"|"correct_price"|"payment_notice"|"apply_coupon"|"flag_price"|"clear_price_flag"|"set_attendee_phone"|"revoke_slip"|"correct_slip_amount"|"edit_registration_answer"|"set_registration_field_lock"|"settle_surplus"|"adjust_room"|"correct_slip_date",reason:body.reason.trim(),
-          settlementKind:body.settlement_kind as "external"|"refund",
-          settlementMinor:typeof body.settlement_minor==="number"?body.settlement_minor:undefined,
-          holdMinutes:body.hold_minutes == null ? undefined : Number(body.hold_minutes),
-          attemptId:typeof body.attempt_id === "string" ? body.attempt_id : undefined,
-          answerKey:body.answer_key as import("./backend/paidSeminarFields").PaidSeminarKey,
-          answerValue:typeof body.answer_value==="string"?body.answer_value:undefined,
-          fieldLocked:typeof body.field_locked==="boolean"?body.field_locked:undefined,
-          slipTransferMs:typeof body.slip_transfer_ms==="number"?body.slip_transfer_ms:undefined,
-          slipAmountMinor:typeof body.slip_amount_minor === "number" ? body.slip_amount_minor : undefined,
-          attendeeId: typeof body.attendee_id === "string" ? body.attendee_id : undefined,
-          attendeePhone: typeof body.attendee_phone === "string" ? body.attendee_phone : undefined,
-          unitMinor: typeof body.unit_minor === "number" ? body.unit_minor : undefined,
-          couponCode: typeof body.coupon_code === "string" ? body.coupon_code : undefined,
-          refundReference:typeof body.refund_reference === "string" ? body.refund_reference : undefined,
-        });
-        return res.set("Cache-Control","private, no-store").json(result);
-      } catch (error) {
-        if (error instanceof PaidBookingError) return res.status(
-          error.code === "booking_not_found" || error.code === "event_not_found" ? 404 :
-          error.code === "invalid_admin_action" ? 400 : 409,
-        ).json({ error:error.code });
-        if (/unique/i.test(String((error as Error).message))) return res.status(409).json({ error:"duplicate_refund_reference" });
-        return res.status(500).json({ error:"booking_management_unavailable" });
-      }
-    },
-  );
-
-  app.post("/api/events/:eventId/paid-registration/bookings/:id/review",
-    requireRoles(["owner", "admin"]), paidSettingsScope, async (req: AuthenticatedRequest, res) => {
-      const body = readObjectBody(req);
-      const key = req.get("Idempotency-Key")?.trim() || "";
-      const { decision, version, attempt_id, reason, confirm_early_transfer, balance_amount_minor } = body;
-      const observed = body.observed as Record<string, unknown> | undefined;
-      if(body.verified_transfer_dates!=null&&(typeof body.verified_transfer_dates!=="object"||Array.isArray(body.verified_transfer_dates)))return res.status(400).json({error:"invalid_transfer_date"});
-      const invalidObservation = observed == null ? !attempt_id : (
-        observed.currency !== "THB" || typeof observed.reference !== "string" ||
-        typeof observed.receiver_id !== "string" || typeof observed.paid_at !== "string" ||
-        !Number.isSafeInteger(observed.amount_minor)
-      );
-      if (!key || key.length > 128 || (decision !== "approve" && decision !== "reject" && decision !== "flag" && decision !== "apply_supporting") ||
-          !Number.isSafeInteger(version) || Number(version) < 1 ||
-          (confirm_early_transfer != null && typeof confirm_early_transfer !== "boolean") ||
-          (attempt_id == null ? decision !== "approve" : typeof attempt_id !== "string" || !attempt_id || attempt_id.length > 128) ||
-          typeof reason !== "string" || !reason.trim() || reason.length > 1000 ||
-          (decision === "approve" && invalidObservation) ||
-          (decision === "apply_supporting" && (observed != null || !Number.isSafeInteger(balance_amount_minor) || Number(balance_amount_minor) <= 0))) {
-        return res.status(400).json({ error: "invalid_review" });
-      }
-      try {
-        const result = await appDb.reviewPaidProof({
-          eventId: req.eventScope!.eventId, bookingId: req.params.id, attemptId: typeof attempt_id === "string" ? attempt_id : undefined,
-          organizationId: req.auth!.user.organization_id, reviewerId: req.auth!.user.id,
-          key, version: Number(version), decision, reason: reason.trim(),
-          verifiedTransferDates:body.verified_transfer_dates as Record<string,number>|undefined,
-          balanceAmountMinor: decision === "apply_supporting" ? Number(balance_amount_minor) : undefined, confirmEarlyTransfer: confirm_early_transfer === true,
-          observed: decision === "approve" && observed ? {
-            amountMinor: Number(observed.amount_minor), transferMs: Date.parse(String(observed.paid_at)),
-            reference: String(observed.reference), receiverNamespace: String(observed.receiver_id),
-          } : undefined,
-        });
-        return res.set("Cache-Control", "private, no-store").json(result);
-      } catch (error) {
-        if (error instanceof PaidBookingError) {
-          const missing = ["event_not_found", "booking_not_found", "attempt_not_found"].includes(error.code);
-          return res.status(missing ? 404 : error.code === "invalid_review" ? 400 : 409).json({ error: error.code });
-        }
-        return res.status(500).json({ error: "review_unavailable" });
-      }
-    },
-  );
+  registerPaidBookingMutationRoutes(app, { appDb, requireRoles, paidSettingsScope, readObjectBody });
 
   const paidProofBody = express.raw({ type: "application/octet-stream", limit: "4mb", inflate: false });
   const paidProofUploadRateLimit = createRateLimitMiddleware({
