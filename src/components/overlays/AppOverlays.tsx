@@ -1,3 +1,4 @@
+import { useAdminCopy } from "../../lib/adminWorkspaceCopy";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type RefObject } from "react";
 import {
@@ -156,6 +157,7 @@ export function AppOverlays({
   onHelpOpenChange,
   isChatConsoleTab,
 }: AppOverlaysProps) {
+  const ui = useAdminCopy();
   const [accessTokenVisible, setAccessTokenVisible] = useState(false);
   const [accessTokenLoading, setAccessTokenLoading] = useState(false);
   const [accessTokenError, setAccessTokenError] = useState("");
@@ -208,17 +210,17 @@ export function AppOverlays({
               <div className="border-b border-slate-100 px-5 py-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-600">Unsaved Changes</p>
-                    <h2 className="mt-1 text-lg font-semibold text-slate-900">Save before you {dirtyNavigationTargetLabel}?</h2>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-600">{ui("Unsaved Changes")}</p>
+                    <h2 className="mt-1 text-lg font-semibold text-slate-900">{ui("Save before you")} {dirtyNavigationTargetLabel}?</h2>
                     <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                      You have unsaved changes in {dirtyNavigationSectionLabels.join(", ")}. You can save first, leave without saving, or stay here.
+                      {ui("You have unsaved changes in")} {dirtyNavigationSectionLabels.join(", ")}{ui(". You can save first, leave without saving, or stay here.")}
                     </p>
                   </div>
                   <button
                     onClick={onCloseDirtyNavigationDialog}
                     disabled={dirtyNavigationDialog.saving}
                     className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    aria-label="Close unsaved changes dialog"
+                    aria-label={ui("Close unsaved changes dialog")}
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -247,14 +249,14 @@ export function AppOverlays({
                   tone="neutral"
                   disabled={dirtyNavigationDialog.saving}
                 >
-                  Stay Here
+                  {ui("Stay Here")}
                 </ActionButton>
                 <ActionButton
                   onClick={onLeaveDirtyNavigationWithoutSaving}
                   tone="rose"
                   disabled={dirtyNavigationDialog.saving}
                 >
-                  Leave Without Saving
+                  {ui("Leave Without Saving")}
                 </ActionButton>
                 <ActionButton
                   onClick={() => void onSaveDirtyNavigationAndLeave()}
@@ -263,7 +265,7 @@ export function AppOverlays({
                   disabled={dirtyNavigationDialog.saving}
                 >
                   {dirtyNavigationDialog.saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Save & Leave
+                  {ui("Save & Leave")}
                 </ActionButton>
               </div>
             </motion.div>
@@ -291,18 +293,18 @@ export function AppOverlays({
               <div className="border-b border-slate-100 px-4 py-4 sm:px-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600">Channel Config</p>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600">{ui("Channel Config")}</p>
                     <h3 className="mt-1 text-lg font-semibold text-slate-900">
-                      {editingChannelKey ? "Update Channel Connection" : "Create Channel Connection"}
+                      {editingChannelKey ? ui("Update Channel Connection") : ui("Create Channel Connection")}
                     </h3>
                     <p className="mt-1 text-sm text-slate-500">
-                      Save platform credentials once at workspace level. Event assignment is managed separately from the connection itself.
+                      {ui("Save platform credentials once at workspace level. Event assignment is managed separately from the connection itself.")}
                     </p>
                   </div>
                   <button
                     onClick={onCloseChannelConfigDialog}
                     className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50"
-                    aria-label="Close channel configuration"
+                    aria-label={ui("Close channel configuration")}
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -319,7 +321,7 @@ export function AppOverlays({
                   <option value="instagram">Instagram</option>
                   <option value="whatsapp">WhatsApp</option>
                   <option value="telegram">Telegram</option>
-                  <option value="web_chat">Web Chat</option>
+                  <option value="web_chat">{ui("Web Chat")}</option>
                 </select>
                 {selectedChannelPlatformDefinition && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600 space-y-2">
@@ -340,15 +342,15 @@ export function AppOverlays({
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
                   {editingChannel
                     ? (editingChannel.event_ids?.length || editingChannel.event_id)
-                      ? <>Linked events: <span className="font-semibold text-slate-800">{(editingChannel.event_ids || [editingChannel.event_id!]).map((eventId) => eventNameById.get(eventId) || eventId).join(", ")}</span>. Use Assign/Remove actions in Bot Setup to change routing.</>
-                      : "Current assignment: unassigned. Use Assign to Selected Event when you want this connection to route into the active event."
-                    : <>New connections are assigned to <span className="font-semibold text-slate-800">{selectedEventName || "the selected event"}</span> as soon as you save them.</>}
+                      ? <>{ui("Linked events:")} <span className="font-semibold text-slate-800">{(editingChannel.event_ids || [editingChannel.event_id!]).map((eventId) => eventNameById.get(eventId) || eventId).join(", ")}</span>{ui(". Use Assign/Remove actions in Bot Setup to change routing.")}</>
+                      : ui("Current assignment: unassigned. Use Assign to Selected Event when you want this connection to route into the active event.")
+                    : <>{ui("New connections are assigned to")} <span className="font-semibold text-slate-800">{selectedEventName || "the selected event"}</span> {ui("as soon as you save them.")}</>}
                 </div>
                 <input
                   value={newPageName}
                   onChange={(event) => onNewPageNameChange(event.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Channel display name"
+                  placeholder={ui("Channel display name")}
                 />
                 <input
                   value={newPageId}
@@ -359,7 +361,7 @@ export function AppOverlays({
                 />
                 {lineChannelIdAutoResolved && (
                   <p className="text-xs text-slate-500">
-                    LINE Bot User ID (`U...`) is resolved automatically from the saved access token when you save this channel.
+                    {ui("LINE Bot User ID (`U...`) is resolved automatically from the saved access token when you save this channel.")}
                   </p>
                 )}
                 {selectedChannelPlatformDefinition && (
@@ -380,7 +382,7 @@ export function AppOverlays({
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-4 pr-12 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                         placeholder={
                           editingChannel?.has_access_token
-                            ? "•••••••••••• (saved)"
+                            ? ui("•••••••••••• (saved)")
                             : selectedChannelPlatformDefinition.access_token_label || "Channel access token"
                         }
                       />
@@ -390,7 +392,7 @@ export function AppOverlays({
                           onClick={() => void toggleAccessTokenVisibility()}
                           disabled={accessTokenLoading}
                           className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center text-slate-500 hover:text-slate-800 disabled:opacity-50"
-                          aria-label={accessTokenVisible ? "Hide access token" : "Show access token"}
+                          aria-label={accessTokenVisible ? ui("Hide access token") : ui("Show access token")}
                         >
                           {accessTokenLoading
                             ? <RefreshCw className="h-4 w-4 animate-spin" />
@@ -402,7 +404,7 @@ export function AppOverlays({
                     </div>
                     {editingChannel?.has_access_token && !newPageAccessToken && (
                       <p className="text-xs text-emerald-700">
-                        Token is saved. Leave this blank to keep it, paste a new value to replace it, or use the eye to view it.
+                        {ui("Token is saved. Leave this blank to keep it, paste a new value to replace it, or use the eye to view it.")}
                       </p>
                     )}
                     {accessTokenError && <p className="text-xs text-rose-600">{accessTokenError}</p>}
@@ -420,7 +422,7 @@ export function AppOverlays({
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">
                         {field.label}
-                        {field.required ? " Required" : ""}
+                        {field.required ? ui("Required") : ""}
                       </p>
                       {field.help ? (
                         <HelpPopover label={`Open note for ${field.label}`}>
@@ -439,11 +441,11 @@ export function AppOverlays({
                 ))}
                 {channelFormMissingRequirements.length > 0 && (
                   <p className="text-xs text-amber-700">
-                    Missing before save: {channelFormMissingRequirements.join(", ")}
+                    {ui("Missing before save:")} {channelFormMissingRequirements.join(", ")}
                   </p>
                 )}
                 <p className="text-xs text-slate-500">
-                  Facebook, LINE OA, Instagram, WhatsApp, Telegram, and Web Chat are wired into live message handling right now.
+                  {ui("Facebook, LINE OA, Instagram, WhatsApp, Telegram, and Web Chat are wired into live message handling right now.")}
                 </p>
               </div>
               <div className="border-t border-slate-100 bg-white px-4 py-4 sm:px-5">
@@ -465,7 +467,7 @@ export function AppOverlays({
                     className="px-3"
                   >
                     {eventLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    {editingChannelKey ? "Save Connection" : "Create + Assign"}
+                    {editingChannelKey ? ui("Save Connection") : ui("Create + Assign")}
                   </ActionButton>
                 </div>
               </div>
@@ -498,7 +500,7 @@ export function AppOverlays({
             <div className="border-b border-slate-100 px-5 py-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600">Global Search</p>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600">{ui("Global Search")}</p>
                   <div className="relative mt-3">
                     <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
@@ -506,26 +508,26 @@ export function AppOverlays({
                       value={globalSearchQuery}
                       onChange={(event) => onGlobalSearchQueryChange(event.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-10 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                      placeholder="Search events, channels, attendees, documents, or logs"
+                      placeholder={ui("Search events, channels, attendees, documents, or logs")}
                     />
                     {globalSearchQuery && (
                       <button
                         onClick={() => onGlobalSearchQueryChange("")}
                         className="absolute right-3 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-600"
-                        aria-label="Clear global search"
+                        aria-label={ui("Clear global search")}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
                   <p className="mt-2 text-[11px] text-slate-500">
-                    Events and channels search across the workspace. Attendees, documents, and logs follow the active event.
+                    {ui("Events and channels search across the workspace. Attendees, documents, and logs follow the active event.")}
                   </p>
                 </div>
                 <button
                   onClick={onGlobalSearchClose}
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50"
-                  aria-label="Close global search"
+                  aria-label={ui("Close global search")}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -534,17 +536,17 @@ export function AppOverlays({
             <div className="max-h-[calc(min(80dvh,42rem)-7.5rem)] space-y-4 overflow-y-auto px-5 py-4">
               {!deferredGlobalSearchQuery ? (
                 <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-500">
-                  Start typing to search across events, current registrations, channels, documents, and logs.
+                  {ui("Start typing to search across events, current registrations, channels, documents, and logs.")}
                 </div>
               ) : (
                 <>
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Events</p>
+                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Events")}</p>
                       <StatusBadge tone="neutral">{globalEventResults.length}</StatusBadge>
                     </div>
                     {globalEventResults.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">No event matches.</div>
+                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">{ui("No event matches.")}</div>
                     ) : (
                       globalEventResults.map((event) => (
                         <button
@@ -573,11 +575,11 @@ export function AppOverlays({
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Registrations</p>
+                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Registrations")}</p>
                       <StatusBadge tone="neutral">{globalRegistrationResults.length}</StatusBadge>
                     </div>
                     {globalRegistrationResults.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">No attendee matches in the current event.</div>
+                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">{ui("No attendee matches in the current event.")}</div>
                     ) : (
                       globalRegistrationResults.map((registration) => (
                         <button
@@ -597,11 +599,11 @@ export function AppOverlays({
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Channels</p>
+                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Channels")}</p>
                       <StatusBadge tone="neutral">{globalChannelResults.length}</StatusBadge>
                     </div>
                     {globalChannelResults.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">No channel matches.</div>
+                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">{ui("No channel matches.")}</div>
                     ) : (
                       globalChannelResults.map((channel) => (
                         <button
@@ -613,7 +615,7 @@ export function AppOverlays({
                             <p className="truncate text-sm font-semibold text-slate-900">{channel.display_name}</p>
                             <p className="mt-1 truncate text-xs text-slate-500">{channel.platform_label || channel.platform} • {channel.external_id}</p>
                           </div>
-                          <StatusBadge tone={channel.is_active ? "emerald" : "neutral"}>{channel.is_active ? "active" : "inactive"}</StatusBadge>
+                          <StatusBadge tone={channel.is_active ? "emerald" : "neutral"}>{channel.is_active ? ui("active") : ui("inactive")}</StatusBadge>
                         </button>
                       ))
                     )}
@@ -621,11 +623,11 @@ export function AppOverlays({
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Documents</p>
+                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Documents")}</p>
                       <StatusBadge tone="neutral">{globalDocumentResults.length}</StatusBadge>
                     </div>
                     {globalDocumentResults.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">No document matches in this workspace.</div>
+                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">{ui("No document matches in this workspace.")}</div>
                     ) : (
                       globalDocumentResults.map((document) => (
                         <button
@@ -635,9 +637,9 @@ export function AppOverlays({
                         >
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold text-slate-900">{document.title}</p>
-                            <p className="mt-1 truncate text-xs text-slate-500">{document.source_type} • {document.chunk_count || 0} chunks</p>
+                            <p className="mt-1 truncate text-xs text-slate-500">{document.source_type} • {document.chunk_count || 0} {ui("chunks")}</p>
                           </div>
-                          <StatusBadge tone={document.is_active ? "emerald" : "neutral"}>{document.is_active ? "active" : "disabled"}</StatusBadge>
+                          <StatusBadge tone={document.is_active ? "emerald" : "neutral"}>{document.is_active ? ui("active") : ui("disabled")}</StatusBadge>
                         </button>
                       ))
                     )}
@@ -645,11 +647,11 @@ export function AppOverlays({
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Logs</p>
+                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Logs")}</p>
                       <StatusBadge tone="neutral">{globalLogResults.length}</StatusBadge>
                     </div>
                     {globalLogResults.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">No log matches in this workspace.</div>
+                      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-400">{ui("No log matches in this workspace.")}</div>
                     ) : (
                       globalLogResults.map((message) => (
                         <button
@@ -658,7 +660,7 @@ export function AppOverlays({
                           className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left transition-colors hover:bg-slate-100"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-slate-900">{message.type === "incoming" ? "Incoming Message" : "Outgoing Message"}</p>
+                            <p className="truncate text-sm font-semibold text-slate-900">{message.type === "incoming" ? ui("Incoming Message") : ui("Outgoing Message")}</p>
                             <p className="mt-1 truncate text-xs text-slate-500">{message.sender_id}</p>
                           </div>
                           <StatusBadge tone={message.type === "incoming" ? "emerald" : "blue"}>{message.type}</StatusBadge>
@@ -699,14 +701,14 @@ export function AppOverlays({
                 <div className="border-b border-slate-100 px-5 py-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600">Help Overlay</p>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600">{ui("Help Overlay")}</p>
                       <h2 className="mt-1 text-lg font-semibold text-slate-900">{helpContent.title}</h2>
                       <p className="mt-2 text-sm leading-relaxed text-slate-600">{helpContent.summary}</p>
                     </div>
                     <button
                       onClick={() => onHelpOpenChange(false)}
                       className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50"
-                      aria-label="Close help"
+                      aria-label={ui("Close help")}
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -733,10 +735,10 @@ export function AppOverlays({
                   : "border-blue-200 bg-white text-blue-700 hover:border-blue-300 hover:bg-blue-50"
               }`}
               aria-expanded={helpOpen}
-              aria-label={helpOpen ? "Close help overlay" : "Open contextual help"}
+              aria-label={helpOpen ? ui("Close help overlay") : ui("Open contextual help")}
             >
               {helpOpen ? <X className="h-4 w-4" /> : <CircleHelp className="h-4 w-4" />}
-              <span className="hidden sm:inline">{helpOpen ? "Close Help" : "Help"}</span>
+              <span className="hidden sm:inline">{helpOpen ? ui("Close Help") : ui("Help")}</span>
             </button>
           )}
         </>

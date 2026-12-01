@@ -1,3 +1,4 @@
+import { useAdminCopy } from "../../../lib/adminWorkspaceCopy";
 import type { ChangeEvent, ReactNode, RefObject } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -198,6 +199,7 @@ export function AgentConsoleScreen({
   onAdminAgentSend,
   adminAgentConsoleQuickTemplates,
 }: AgentConsoleScreenProps) {
+  const ui = useAdminCopy();
   return (
     <div
       className={`agent-console-shell flex h-full min-h-0 flex-col overflow-hidden bg-white ${
@@ -214,8 +216,8 @@ export function AgentConsoleScreen({
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
-                <h3 className="truncate text-sm font-semibold">{floating ? selectedEvent?.name || "Admin Agent" : "Admin Agent"}</h3>
-                <HelpPopover label="Open note for Agent Guard">
+                <h3 className="truncate text-sm font-semibold">{floating ? selectedEvent?.name || "Admin Agent" : ui("Admin Agent")}</h3>
+                <HelpPopover label={ui("Open note for Agent Guard")}>
                   {adminAgentGuardBody}
                 </HelpPopover>
               </div>
@@ -228,8 +230,8 @@ export function AgentConsoleScreen({
                       ? "border-violet-200 bg-violet-50 text-violet-700"
                       : "border-slate-200 bg-white text-slate-500 hover:text-slate-700"
                   }`}
-                  aria-label={adminAgentDashboardOpen ? "Hide dashboard" : "Show dashboard"}
-                  title={adminAgentDashboardOpen ? "Hide dashboard" : "Show dashboard"}
+                  aria-label={adminAgentDashboardOpen ? ui("Hide dashboard") : ui("Show dashboard")}
+                  title={adminAgentDashboardOpen ? ui("Hide dashboard") : ui("Show dashboard")}
                 >
                   <LayoutDashboard className="h-4 w-4" />
                 </button>
@@ -237,8 +239,8 @@ export function AgentConsoleScreen({
                   type="button"
                   onClick={() => void onFetchAdminAgentDashboard(selectedEventId)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:text-slate-700"
-                  aria-label="Refresh agent dashboard"
-                  title="Refresh dashboard"
+                  aria-label={ui("Refresh agent dashboard")}
+                  title={ui("Refresh dashboard")}
                 >
                   <RefreshCw className={`h-4 w-4 ${adminAgentDashboardLoading ? "animate-spin" : ""}`} />
                 </button>
@@ -250,19 +252,19 @@ export function AgentConsoleScreen({
                       ? "border-violet-200 bg-violet-50 text-violet-700"
                       : "border-slate-200 bg-white text-slate-500 hover:text-slate-700"
                   }`}
-                  aria-label={agentMobileFocusMode ? "Exit focus mode" : "Enter focus mode"}
-                  title={agentMobileFocusMode ? "Exit focus mode" : "Enter focus mode"}
+                  aria-label={agentMobileFocusMode ? ui("Exit focus mode") : ui("Enter focus mode")}
+                  title={agentMobileFocusMode ? ui("Exit focus mode") : ui("Enter focus mode")}
                 >
                   {agentMobileFocusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                 </button>}
-                <InlineActionsMenu label="Agent actions" tone="neutral" iconOnly>
+                <InlineActionsMenu label={ui("Agent actions")} tone="neutral" iconOnly>
                   <MenuActionItem
                     onClick={onClearAdminAgentChat}
                     disabled={adminAgentMessages.length === 0}
                     tone="neutral"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span className="font-medium">Clear Chat</span>
+                    <span className="font-medium">{ui("Clear Chat")}</span>
                   </MenuActionItem>
                 </InlineActionsMenu>
               </div>
@@ -270,11 +272,11 @@ export function AgentConsoleScreen({
             <div className="mt-1.5 flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <StatusLine
                 items={[
-                  settings.admin_agent_enabled === "1" ? "enabled" : "disabled",
+                  settings.admin_agent_enabled === "1" ? ui("enabled") : ui("disabled"),
                   `${activeAgentMessageCount} msgs`,
                   adminAgentGuardLabel,
                   selectedEvent ? getEventStatusLabel(selectedEvent.effective_status) : null,
-                  !floating && agentMobileFocusMode ? "focus mode" : null,
+                  !floating && agentMobileFocusMode ? ui("focus mode") : null,
                 ]}
               />
             </div>
@@ -288,11 +290,11 @@ export function AgentConsoleScreen({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">Overview</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">{ui("Overview")}</p>
                   {adminAgentDashboardLoading && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-600">
                       <RefreshCw className="h-2.5 w-2.5 animate-spin" />
-                      syncing
+                      {ui("syncing")}
                     </span>
                   )}
                 </div>
@@ -323,7 +325,7 @@ export function AgentConsoleScreen({
                   onClick={() => onAdminAgentDashboardOpenChange(false)}
                   className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:border-violet-300 hover:text-violet-700"
                 >
-                  Hide
+                  {ui("Hide")}
                 </button>
                 {selectedEventId && (
                   <button
@@ -331,7 +333,7 @@ export function AgentConsoleScreen({
                     onClick={onOpenWorkspace}
                     className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:border-blue-300 hover:text-blue-700"
                   >
-                    Workspace
+                    {ui("Workspace")}
                   </button>
                 )}
               </div>
@@ -345,47 +347,47 @@ export function AgentConsoleScreen({
               )}
 
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <AdminAgentDashboardMiniStat label="events" value={adminAgentDashboard?.summary.total_events ?? "..."} />
-                <AdminAgentDashboardMiniStat label="live" value={adminAgentDashboard?.summary.active_events ?? "..."} tone="emerald" />
-                <AdminAgentDashboardMiniStat label="pending" value={adminAgentDashboard?.summary.pending_events ?? "..."} tone="amber" />
+                <AdminAgentDashboardMiniStat label={ui("events")} value={adminAgentDashboard?.summary.total_events ?? "..."} />
+                <AdminAgentDashboardMiniStat label={ui("live")} value={adminAgentDashboard?.summary.active_events ?? "..."} tone="emerald" />
+                <AdminAgentDashboardMiniStat label={ui("pending")} value={adminAgentDashboard?.summary.pending_events ?? "..."} tone="amber" />
                 <AdminAgentDashboardMiniStat
-                  label="current regs"
+                  label={ui("current regs")}
                   value={adminAgentDashboard?.summary.selected_event_registrations ?? "..."}
                   tone="blue"
                 />
               </div>
 
               <AdminAgentDashboardMeter
-                label="Workspace Status"
+                label={ui("Workspace Status")}
                 totalLabel={`${adminAgentDashboard?.summary.total_events ?? 0} total`}
                 segments={[
-                  { label: "live", value: adminAgentDashboard?.summary.active_events ?? 0, tone: "emerald" },
-                  { label: "pending", value: adminAgentDashboard?.summary.pending_events ?? 0, tone: "amber" },
-                  { label: "inactive", value: adminAgentDashboard?.summary.inactive_events ?? 0, tone: "slate" },
-                  { label: "history", value: adminAgentDashboard?.summary.history_events ?? 0, tone: "violet" },
+                  { label: ui("live"), value: adminAgentDashboard?.summary.active_events ?? 0, tone: "emerald" },
+                  { label: ui("pending"), value: adminAgentDashboard?.summary.pending_events ?? 0, tone: "amber" },
+                  { label: ui("inactive"), value: adminAgentDashboard?.summary.inactive_events ?? 0, tone: "slate" },
+                  { label: ui("history"), value: adminAgentDashboard?.summary.history_events ?? 0, tone: "violet" },
                 ]}
               />
 
               <div className="grid gap-2 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                 <AdminAgentDashboardMeter
-                  label="Current Registrations"
+                  label={ui("Current Registrations")}
                   totalLabel={`${adminAgentDashboard?.summary.selected_event_registrations ?? 0} total`}
                   segments={[
-                    { label: "registered", value: adminAgentDashboard?.summary.selected_event_registered ?? 0, tone: "blue" },
-                    { label: "checked-in", value: adminAgentDashboard?.summary.selected_event_checked_in ?? 0, tone: "emerald" },
-                    { label: "cancelled", value: adminAgentDashboard?.summary.selected_event_cancelled ?? 0, tone: "amber" },
+                    { label: ui("registered"), value: adminAgentDashboard?.summary.selected_event_registered ?? 0, tone: "blue" },
+                    { label: ui("checked-in"), value: adminAgentDashboard?.summary.selected_event_checked_in ?? 0, tone: "emerald" },
+                    { label: ui("cancelled"), value: adminAgentDashboard?.summary.selected_event_cancelled ?? 0, tone: "amber" },
                   ]}
                 />
 
                 <div className="rounded-2xl border border-slate-300 bg-white px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">Quick Actions</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">{ui("Quick Actions")}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => applyAdminAgentCommand("list events")}
                       className="rounded-full border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:border-violet-300 hover:text-violet-700"
                     >
-                      List Events
+                      {ui("List Events")}
                     </button>
                     <button
                       type="button"
@@ -396,14 +398,14 @@ export function AgentConsoleScreen({
                       disabled={!selectedEventId}
                       className="rounded-full border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:border-violet-300 hover:text-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Event Overview
+                      {ui("Event Overview")}
                     </button>
                   </div>
                   <StatusLine
                     className="mt-2 text-slate-700"
                     items={[
                       selectedAdminAgentDashboardEvent?.slug ? <span className="font-mono">{selectedAdminAgentDashboardEvent.slug}</span> : null,
-                      selectedAdminAgentDashboardEvent?.is_default ? "default workspace" : null,
+                      selectedAdminAgentDashboardEvent?.is_default ? ui("default workspace") : null,
                     ]}
                   />
                 </div>
@@ -419,10 +421,10 @@ export function AgentConsoleScreen({
             <MonitorCog className="h-10 w-10" />
             <div className="space-y-2">
               <p className="max-w-xs text-sm">
-                Ask the agent to create or update events, research public pages for Press Outreach, manage registrations, message users, or search across the system within the enabled policy scope.
+                {ui("Ask the agent to create or update events, research public pages for Press Outreach, manage registrations, message users, or search across the system within the enabled policy scope.")}
               </p>
               <p className="text-xs">
-                CLI shortcuts: <span className="font-medium">list events</span>, <span className="font-medium">list events status:pending</span>, <span className="font-medium">/event evt_xxx get_event_overview</span>
+                {ui("CLI shortcuts:")} <span className="font-medium">list events</span>, <span className="font-medium">list events status:pending</span>, <span className="font-medium">/event evt_xxx get_event_overview</span>
               </p>
             </div>
           </div>
@@ -469,7 +471,7 @@ export function AgentConsoleScreen({
                   >
                     <img
                       src={message.ticketPngUrl}
-                      alt="Ticket preview"
+                      alt={ui("Ticket preview")}
                       className="max-h-56 w-auto rounded-lg"
                       loading="lazy"
                     />
@@ -482,7 +484,7 @@ export function AgentConsoleScreen({
                     rel="noreferrer"
                     className="agent-inline-asset inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700"
                   >
-                    Open ticket (SVG)
+                    {ui("Open ticket (SVG)")}
                   </a>
                 )}
                 {message.csvDownloadUrl && (
@@ -492,7 +494,7 @@ export function AgentConsoleScreen({
                     rel="noreferrer"
                     className="agent-inline-asset inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700"
                   >
-                    Download CSV
+                    {ui("Download CSV")}
                   </a>
                 )}
               </div>
@@ -501,14 +503,14 @@ export function AgentConsoleScreen({
               <div className="flex flex-wrap gap-2">
                 {message.confirmationCode && <>
                   <button type="button" disabled={adminAgentTyping} onClick={() => void onAdminAgentSend("ยืนยัน " + message.confirmationCode)}
-                    className="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">ยืนยันดำเนินการ</button>
+                    className="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{ui("Confirm action")}</button>
                   <button type="button" disabled={adminAgentTyping} onClick={() => void onAdminAgentSend("ยกเลิก " + message.confirmationCode)}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-50">ยกเลิก</button>
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-50">{ui("Cancel")}</button>
                 </>}
                 {message.inspectionReview && onOpenInspectionReview && <button type="button"
                   onClick={() => { if (message.inspectionReview) onOpenInspectionReview(message.inspectionReview); }}
                   className="rounded-lg border border-violet-300 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:text-violet-200">
-                  {message.inspectionReview.reference ? "เปิด " + message.inspectionReview.reference : "เปิดคิวตรวจสลิป"}
+                  {message.inspectionReview.reference ? "เปิด " + message.inspectionReview.reference : ui("Open slip review queue")}
                 </button>}
               </div>
             )}
@@ -567,7 +569,7 @@ export function AgentConsoleScreen({
                         adminAgentInputRef.current?.focus();
                       }
                     }}
-                    placeholder="Search command..."
+                    placeholder={ui("Search command...")}
                     className="flex-1 border-none bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
                   />
                   {adminCommandPaletteQuery && (
@@ -575,7 +577,7 @@ export function AgentConsoleScreen({
                       type="button"
                       onClick={() => onAdminCommandPaletteQueryChange("")}
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-700"
-                      aria-label="Clear command search"
+                      aria-label={ui("Clear command search")}
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -603,12 +605,12 @@ export function AgentConsoleScreen({
                   ))}
                   {filteredAdminCommandTemplates.length === 0 && (
                     <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-500">
-                      No command found. Try keyword like `registration`, `event`, `ticket`, or `search`.
+                      {ui("No command found. Try keyword like `registration`, `event`, `ticket`, or `search`.")}
                     </div>
                   )}
                 </div>
                 <p className="mt-2 px-1 text-[11px] text-slate-500">
-                  Shortcut: <span className="font-semibold">Ctrl/Cmd + Shift + P</span>
+                  {ui("Shortcut:")} <span className="font-semibold">Ctrl/Cmd + Shift + P</span>
                 </p>
               </motion.div>
             )}
@@ -646,7 +648,7 @@ export function AgentConsoleScreen({
                           type="button"
                           onClick={() => onRemoveAdminAgentPendingImage(attachment.id)}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:text-slate-700"
-                          aria-label={`Remove ${attachment.file.name}`}
+                          aria-label={`${ui("Remove attachment")} · ${attachment.file.name}`}
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -658,7 +660,7 @@ export function AgentConsoleScreen({
                         onClick={onClearAdminAgentPendingImages}
                         className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-600 transition hover:border-rose-300 hover:text-rose-700"
                       >
-                        Clear Images
+                        {ui("Clear Images")}
                       </button>
                     )}
                   </div>
@@ -685,8 +687,8 @@ export function AgentConsoleScreen({
               onClick={onToggleAdminCommandPalette}
               tone="neutral"
               className="px-2.5"
-              aria-label={adminCommandPaletteOpen ? "Close command palette" : "Open command palette"}
-              title="Command Palette (Ctrl/Cmd + Shift + P)"
+              aria-label={adminCommandPaletteOpen ? ui("Close command palette") : ui("Open command palette")}
+              title={ui("Command Palette (Ctrl/Cmd + Shift + P)")}
             >
               <Code className="h-4 w-4" />
             </ActionButton>
@@ -695,8 +697,8 @@ export function AgentConsoleScreen({
               tone="neutral"
               className="px-2.5"
               disabled={adminAgentTyping || adminAgentPendingImages.length >= 4}
-              aria-label="Attach image"
-              title="Attach image"
+              aria-label={ui("Attach image")}
+              title={ui("Attach image")}
             >
               <ImagePlus className="h-4 w-4" />
             </ActionButton>
@@ -711,7 +713,7 @@ export function AgentConsoleScreen({
                 }
               }}
               rows={2}
-              placeholder="Ask Admin Agent… (Enter to send · Shift+Enter for a new line)"
+              placeholder={ui("Ask Admin Agent… (Enter to send · Shift+Enter for a new line)")}
               className="agent-command-input min-w-0 flex-1 resize-none rounded-xl border-none bg-slate-100 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-violet-500"
             />
             <ActionButton
@@ -742,7 +744,7 @@ export function AgentConsoleScreen({
                   onClick={onToggleAdminCommandPalette}
                   className="agent-preset-chip shrink-0 rounded-full border border-dashed border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 transition hover:border-violet-300 hover:bg-violet-100"
                 >
-                  More
+                  {ui("More")}
                 </button>
               </div>
             </div>

@@ -87,3 +87,17 @@ test("Messenger buttons use the saved menu and ignore taps from obsolete menus",
   assert.equal(many.length, 13);
   assert.ok(many.every(button => button.title.length <= 20));
 });
+
+test("short Messenger labels appear in buttons and the numbered menu without changing event names", () => {
+  const labeled = [
+    { id: "center", name: "งานสมาธิชื่อยาวที่เซ็นเตอร์กรุงเทพ", messengerLabel: "เซ็นเตอร์กรุงเทพ" },
+    { id: "beach", name: "งานสมาธิชื่อยาวที่ปราณบุรี", messengerLabel: "ปราณบุรี" },
+    events[1],
+  ];
+  const buttons = buildEventQuickReplies(labeled, "aa444528-80a5-4c21-83b2-37234ed29593");
+  assert.deepEqual(buttons.map(button => button.title), ["เซ็นเตอร์กรุงเทพ", "ปราณบุรี", "3. English Summit"]);
+  assert.match(buildEventSelectionPrompt(labeled, "ขอลงทะเบียน"), /1\. เซ็นเตอร์กรุงเทพ\n2\. ปราณบุรี/);
+  assert.equal(matchEventSelection("ปราณบุรี", labeled)?.id, "beach");
+  assert.equal(matchEventSelection("งานสมาธิชื่อยาวที่ปราณบุรี", labeled)?.id, "beach");
+  assert.equal(matchEventSelection("ปราณบุรี", [...labeled, { id: "another", name: "Another", messengerLabel: "ปราณบุรี" }]), undefined);
+});

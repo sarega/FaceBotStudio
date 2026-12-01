@@ -1,3 +1,4 @@
+import { useAdminCopy } from "../../../lib/adminWorkspaceCopy";
 import { useEffect, useState } from "react";
 import { CalendarRange, RefreshCw, Save, Shield, Trash2, UserPlus } from "lucide-react";
 
@@ -7,7 +8,7 @@ import { EventAccessSelector } from "../../../components/shared/EventAccessSelec
 import { isEventAssignedRole } from "../../../lib/staffRoles";
 
 function roleLabel(role: UserRole) {
-  if (role === "logistics") return "Room & Transport Coordinator (ผู้จัดห้องและรถ)";
+  if (role === "logistics") return "Room & Transport Coordinator";
   return role === "cashier" ? "On-site Cashier" : role === "checker" ? "Gatekeeper" : role;
 }
 
@@ -74,6 +75,7 @@ export function TeamAccessPanel({
   onCreateUser,
   onResendInvite,
 }: TeamAccessPanelProps) {
+  const ui = useAdminCopy();
   const [draftRoles, setDraftRoles] = useState<Record<string, UserRole>>({});
   const [draftScopes, setDraftScopes] = useState<Record<string, "all" | "selected">>({});
   const [draftEventIds, setDraftEventIds] = useState<Record<string, string[]>>({});
@@ -94,18 +96,18 @@ export function TeamAccessPanel({
           <div>
             <h2 className="text-lg font-semibold flex items-center gap-2">
               <Shield className="w-5 h-5 text-blue-600" />
-              User & Permission Manager
+              {ui("User & Permission Manager")}
             </h2>
-            <p className="mt-1 text-sm text-slate-500">Session-based admin access with roles stored in the database.</p>
+            <p className="mt-1 text-sm text-slate-500">{ui("Session-based admin access with roles stored in the database.")}</p>
             <p className="mt-2 text-xs text-amber-700">
-              Delete removes the account permanently, revokes active sessions, and cannot be undone.
+              {ui("Delete removes the account permanently, revokes active sessions, and cannot be undone.")}
             </p>
           </div>
           <button
             onClick={() => void onRefresh()}
             disabled={teamLoading}
             className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white transition-colors hover:bg-slate-50 disabled:opacity-50"
-            title="Refresh users"
+            title={ui("Refresh users")}
           >
             <RefreshCw className={`w-4 h-4 text-slate-500 ${teamLoading ? "animate-spin" : ""}`} />
           </button>
@@ -117,15 +119,15 @@ export function TeamAccessPanel({
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm sm:p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold text-slate-900">Current Members</p>
-              <p className="text-xs text-slate-500">Manage active accounts, roles, and emergency access changes.</p>
+              <p className="text-sm font-semibold text-slate-900">{ui("Current Members")}</p>
+              <p className="text-xs text-slate-500">{ui("Manage active accounts, roles, and emergency access changes.")}</p>
             </div>
-            <span className="text-xs font-medium text-slate-500">{teamUsers.length} members</span>
+            <span className="text-xs font-medium text-slate-500">{teamUsers.length} {ui("members")}</span>
           </div>
           <div className="space-y-3">
             {teamUsers.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-400">
-                No users loaded yet.
+                {ui("No users loaded yet.")}
               </div>
             ) : (
               teamUsers.map((user) => {
@@ -139,14 +141,14 @@ export function TeamAccessPanel({
                       <p className="text-sm font-semibold text-slate-900">{user.display_name}</p>
                       <p className="mt-1 text-xs text-slate-500">{user.username}</p>
                       <p className="mt-1 break-all text-sm text-slate-700">
-                        {user.staff_email ? `${user.staff_email} · Verified` : user.pending_invite_email || "Email unverified"}
+                        {user.staff_email ? `${user.staff_email} · ${ui("Verified")}` : user.pending_invite_email || ui("Email unverified")}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                       <StatusLine
                         items={[
-                          user.is_active ? (user.pending_invite_email ? "invited" : "active") : "disabled",
-                          roleLabel(user.role),
+                          user.is_active ? (user.pending_invite_email ? ui("invited") : ui("active")) : ui("disabled"),
+                          ui(roleLabel(user.role)),
                         ]}
                       />
                     </div>
@@ -156,7 +158,7 @@ export function TeamAccessPanel({
                     <div>
                       {canManageTargetRole(user) ? (
                         <select
-                          aria-label="Account role"
+                          aria-label={ui("Account role")}
                           value={ownerEditing ? draftRole : user.role}
                           onChange={(event) => { const next = event.target.value as UserRole; if (ownerEditing) { setDraftRoles(current => ({ ...current, [user.id]: next })); if (next !== "admin") setDraftScopes(current => ({ ...current, [user.id]: "selected" })); } else void onUserRoleChange(user.id, next); }}
                           className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
@@ -166,13 +168,13 @@ export function TeamAccessPanel({
                             .filter((roleOption) => roleOption !== "owner" && (authUser?.role === "owner" || roleOption !== "admin"))
                             .map((roleOption) => (
                               <option key={roleOption} value={roleOption}>
-                                {roleLabel(roleOption)}
+                                {ui(roleLabel(roleOption))}
                               </option>
                             ))}
                         </select>
                       ) : (
                         <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-2 text-xs text-slate-400">
-                          Role change is restricted for this account.
+                          {ui("Role change is restricted for this account.")}
                         </div>
                       )}
                     </div>
@@ -180,7 +182,7 @@ export function TeamAccessPanel({
                       <div className="flex flex-wrap gap-2 lg:justify-end">
                         {user.is_active && user.pending_invite_email && canManageTargetAccess(user) && (
                           <ActionButton onClick={() => void onResendInvite(user.id)} disabled={teamLoading} tone="neutral">
-                            Resend invitation
+                            {ui("Resend invitation")}
                           </ActionButton>
                         )}
                         <ActionButton
@@ -189,7 +191,7 @@ export function TeamAccessPanel({
                           tone={user.is_active ? "rose" : "emerald"}
                           className="text-sm"
                         >
-                          {user.is_active ? "Remove Access" : "Restore Access"}
+                          {user.is_active ? ui("Remove Access") : ui("Restore Access")}
                         </ActionButton>
                         {canDeleteTeamUser(user) && (
                           <ActionButton
@@ -199,7 +201,7 @@ export function TeamAccessPanel({
                             className="text-sm"
                           >
                             <Trash2 className="w-4 h-4" />
-                            Delete Member
+                            {ui("Delete Member")}
                           </ActionButton>
                         )}
                       </div>
@@ -212,9 +214,9 @@ export function TeamAccessPanel({
                         <div className="flex items-center gap-2">
                           <CalendarRange className="h-4 w-4 text-blue-600" />
                           <div>
-                            <p className="text-xs font-semibold text-slate-800">Event access</p>
+                            <p className="text-xs font-semibold text-slate-800">{ui("Event access")}</p>
                             <p className="text-[11px] text-slate-500">
-                              {draftScope === "all" && ownerEditing ? "All Events" : `${(draftEventIds[user.id] || user.assigned_event_ids || []).length} selected Event(s)`}
+                              {draftScope === "all" && ownerEditing ? ui("All Events") : `${(draftEventIds[user.id] || user.assigned_event_ids || []).length} selected Event(s)`}
                             </p>
                           </div>
                         </div>
@@ -226,16 +228,16 @@ export function TeamAccessPanel({
                             className="text-xs"
                           >
                             <Save className="h-3.5 w-3.5" />
-                            {ownerEditing ? "Save Role & Access" : "Save Event Access"}
+                            {ownerEditing ? ui("Save Role & Access") : ui("Save Event Access")}
                           </ActionButton>
                         )}
                       </div>
-                      {ownerEditing && draftRole === "admin" && <select aria-label="Admin event scope" className="mt-3 w-full rounded-lg border p-2 text-sm" value={draftScope} onChange={event => setDraftScopes(current => ({ ...current, [user.id]: event.target.value as "all" | "selected" }))}><option value="all">All Events</option><option value="selected">Selected Events Only</option></select>}
+                      {ownerEditing && draftRole === "admin" && <select aria-label={ui("Admin event scope")} className="mt-3 w-full rounded-lg border p-2 text-sm" value={draftScope} onChange={event => setDraftScopes(current => ({ ...current, [user.id]: event.target.value as "all" | "selected" }))}><option value="all">{ui("All Events")}</option><option value="selected">{ui("Selected Events Only")}</option></select>}
                       {(!ownerEditing || draftScope === "selected") && <EventAccessSelector preferenceKey={authUser?.id ? "meetrix-event-access-filter:"+authUser.id : undefined} events={events}
                         selectedIds={draftEventIds[user.id] || user.assigned_event_ids || []}
                         onChange={ids=>setDraftEventIds(current=>({...current,[user.id]:ids}))}
                         disabled={!canManageTargetAccess(user)||teamLoading}/>}
-                      {!events.length && <p className="mt-2 text-xs text-amber-700">No Event is available to assign.</p>}
+                      {!events.length && <p className="mt-2 text-xs text-amber-700">{ui("No Event is available to assign.")}</p>}
                     </div>
                   )}
                 </div>
@@ -248,30 +250,30 @@ export function TeamAccessPanel({
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm sm:p-5">
             <div className="flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-blue-600" />
-              <p className="text-sm font-semibold text-slate-900">Add Team Member</p>
+              <p className="text-sm font-semibold text-slate-900">{ui("Add Team Member")}</p>
             </div>
-            <p className="mt-1 text-xs text-slate-500">Invite a staff member and choose which events they can access.</p>
+            <p className="mt-1 text-xs text-slate-500">{ui("Invite a staff member and choose which events they can access.")}</p>
             <div className="mt-3 space-y-2.5">
               <input
                 value={newUserDisplayName}
                 onChange={(event) => onNewUserDisplayNameChange(event.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Display name"
+                placeholder={ui("Display name")}
               />
               <input
                 value={newUserUsername}
                 onChange={(event) => onNewUserUsernameChange(event.target.value.toLowerCase())}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="username"
+                placeholder={ui("username")}
               />
               <input
                 type="email"
-                aria-label="Staff email"
+                aria-label={ui("Staff email")}
                 autoComplete="off"
                 value={newUserEmail}
                 onChange={(event) => onNewUserEmailChange(event.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Staff email"
+                placeholder={ui("Staff email")}
               />
               <select
                 value={newUserRole}
@@ -282,16 +284,16 @@ export function TeamAccessPanel({
                   .filter((roleOption) => roleOption !== "owner" && (role !== "admin" || roleOption !== "admin"))
                   .map((roleOption) => (
                     <option key={roleOption} value={roleOption}>
-                      {roleLabel(roleOption)}
+                      {ui(roleLabel(roleOption))}
                     </option>
                   ))}
               </select>
               {isEventAssignedRole(newUserRole) && (
                 <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3">
-                  <p className="text-xs font-semibold text-slate-800">Event access</p>
-                  <p className="mt-1 text-[11px] text-slate-500">เลือก Event ที่บัญชีนี้จะเข้าถึงได้เท่านั้น</p>
+                  <p className="text-xs font-semibold text-slate-800">{ui("Event access")}</p>
+                  <p className="mt-1 text-[11px] text-slate-500">{ui("Choose which events this account can access.")}</p>
                   <EventAccessSelector preferenceKey={authUser?.id ? "meetrix-event-access-filter:"+authUser.id : undefined} events={events} selectedIds={newUserEventIds} onChange={onNewUserEventIdsChange} disabled={teamLoading}/>
-                  {!events.length && <p className="mt-2 text-xs text-amber-700">No Event is available to assign.</p>}
+                  {!events.length && <p className="mt-2 text-xs text-amber-700">{ui("No Event is available to assign.")}</p>}
                 </div>
               )}
               <ActionButton
@@ -302,7 +304,7 @@ export function TeamAccessPanel({
                 className="w-full text-sm"
               >
                 <UserPlus className="w-4 h-4" />
-                Send invitation
+                {ui("Send invitation")}
               </ActionButton>
             </div>
 

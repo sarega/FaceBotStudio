@@ -87,6 +87,7 @@ import { ChatBubble } from "./components/ChatBubble";
 const EmailHtmlEditor = lazy(() => import("./components/EmailHtmlEditor").then(({ EmailHtmlEditor }) => ({ default: EmailHtmlEditor })));
 const Ticket = lazy(() => import("./components/Ticket").then(({ Ticket }) => ({ default: Ticket })));
 import { AdminWorkspaceFrame } from "./components/layout/AdminWorkspaceFrame";
+import { AdminLanguageContext, adminWorkspaceCopy } from "./lib/adminWorkspaceCopy";
 import { AdminWorkspaceHeader } from "./components/layout/AdminWorkspaceHeader";
 import { AdminWorkspaceSidebar } from "./components/layout/AdminWorkspaceSidebar";
 import { RolePreviewControl } from "./components/layout/RolePreviewControl";
@@ -1600,10 +1601,10 @@ function compareEventWorkspaceRecords(left: EventRecord, right: EventRecord, sor
   return EVENT_NAME_COLLATOR.compare(left.name, right.name);
 }
 
-function formatEventWorkspaceDateLabel(value: string | null | undefined) {
+function formatEventWorkspaceDateLabel(value: string | null | undefined, language: AppLanguage = "en") {
   const date = new Date(String(value || ""));
-  if (Number.isNaN(date.getTime())) return "Unknown date";
-  return new Intl.DateTimeFormat("en-GB", {
+  if (Number.isNaN(date.getTime())) return adminWorkspaceCopy(language, "Unknown date");
+  return new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -2183,7 +2184,10 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [eventTranslationDrafts, setEventTranslationDrafts] = useState<Record<string, EventTranslationDrafts>>({});
   const [updatingEventTranslations, setUpdatingEventTranslations] = useState(false);
-  const [eventTranslationStatus, setEventTranslationStatus] = useState<{ eventId: string; text: string } | null>(null);
+  const [eventTranslationStatus, setEventTranslationStatus] = useState<{
+    eventId: string;
+    text: (language: AppLanguage) => string;
+  } | null>(null);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [emailStatus, setEmailStatus] = useState<AdminEmailStatusResponse | null>(null);
   const [emailStatusLoading, setEmailStatusLoading] = useState(false);
@@ -2670,6 +2674,7 @@ export default function App() {
       ? "Cmd K"
       : "Ctrl K";
   const localizedEventStatusLabel = (status: EventStatus) => getEventStatusLabel(status, language);
+  const workspaceCopy = (text: string) => adminWorkspaceCopy(language, text);
   const localizedRegistrationAvailabilityLabel = (status: RegistrationAvailabilityUiState | null | undefined) =>
     getRegistrationAvailabilityLabel(status, language);
   const eventWorkspaceTabs = [
@@ -5832,23 +5837,29 @@ export default function App() {
     const fingerprint = eventContentFingerprint(source);
     const pending = targets.filter(([, record]) => !record.sourceBlocks ||
       record.sourceFingerprint !== fingerprint || record.sourceLanguage !== primary);
-    const report = (text: string) => setEventTranslationStatus({ eventId, text });
-    const unpublishedNotice = (updates: Record<string, EventTranslation> = {}) => {
+    const report = (text: (language: AppLanguage) => string) => setEventTranslationStatus({ eventId, text });
+    const unpublishedNotice = (language: AppLanguage, updates: Record<string, EventTranslation> = {}) => {
       const drafts = targets.filter(([locale, record]) => {
         const translation = updates[locale] ?? record;
         return !translation.published && Object.values(translation.fields).some(value => value.trim());
       }).map(([locale]) => displayEventLanguage(locale));
-      return drafts.length ? "ยังไม่เผยแพร่ " + drafts.join(", ") + " · เปิดภาษานั้นแล้วกดเผยแพร่คำแปล" : "";
+      return drafts.length
+        ? `${adminWorkspaceCopy(language, "Unpublished translations")} (${drafts.join(", ")}) · ${adminWorkspaceCopy(language, "Open each language and select Publish translation")}`
+        : "";
     };
     if (!targets.length) {
-      report(primary ? "บันทึกต้นฉบับแล้ว · ยังไม่ได้เลือกภาษาที่จะอัปเดต" : "บันทึกต้นฉบับแล้ว · กรุณาเลือกภาษาต้นฉบับ");
+      report(language => [
+        adminWorkspaceCopy(language, "Original saved"),
+        adminWorkspaceCopy(language, primary ? "No target languages selected" : "Choose the original language"),
+      ].join(" · "));
       return;
     }
     if (!pending.length) {
       const review = targets.filter(([, record]) => Object.keys(record.suggestions ?? {}).length).map(([locale]) => locale);
-      report([
-        review.length ? "ตรวจคำแปลที่เสนอในภาษา " + review.join(", ") : "คำแปลทุกภาษาเป็นปัจจุบัน",
-        unpublishedNotice(),
+      report(language => [
+        review.length ? `${adminWorkspaceCopy(language, "Review proposed translations")} (${review.join(", ")})`
+          : adminWorkspaceCopy(language, "All translations are up to date"),
+        unpublishedNotice(language),
       ].filter(Boolean).join(" · "));
       return;
     }
@@ -5864,7 +5875,7 @@ export default function App() {
         if (result.status === "fulfilled") updates[result.value[0]] = result.value[1];
         else {
           const locale = pending[index][0];
-          failed.push(displayEventLanguage(locale) + " (" + (result.reason instanceof Error ? result.reason.message : "สร้างคำแปลไม่สำเร็จ") + ")");
+          failed.push(displayEventLanguage(locale) + (result.reason instanceof Error ? " (" + result.reason.message + ")" : ""));
         }
       });
       if (Object.keys(updates).length) await saveEventTranslationChanges(updates, expected, source, eventId);
@@ -5872,15 +5883,21 @@ export default function App() {
         Object.keys((updates[locale] ?? record).suggestions ?? {}).length).map(([locale]) => locale);
       const newlyPublished = pending.filter(([locale, record]) => !record.published && updates[locale]?.published)
         .map(([locale]) => displayEventLanguage(locale));
-      report([
-        Object.keys(updates).length ? "อัปเดตคำแปลแล้ว " + Object.keys(updates).join(", ") : "บันทึกต้นฉบับแล้ว",
-        newlyPublished.length ? "เผยแพร่แล้ว " + newlyPublished.join(", ") : "",
-        unpublishedNotice(updates),
-        review.length ? "รอตรวจ " + review.join(", ") : "",
-        failed.length ? "อัปเดตไม่สำเร็จ " + failed.join(", ") + " · กดอัปเดตอีกครั้งเพื่อลองใหม่เฉพาะภาษาที่ค้าง" : "",
-      ].filter(Boolean).join(" · "));
+      report(language => {
+        const copy = (text: string) => adminWorkspaceCopy(language, text);
+        return [
+          Object.keys(updates).length ? `${copy("Translation updated")} (${Object.keys(updates).join(", ")})` : copy("Original saved"),
+          newlyPublished.length ? `${copy("Translations published")} (${newlyPublished.join(", ")})` : "",
+          unpublishedNotice(language, updates),
+          review.length ? `${copy("Awaiting review")} (${review.join(", ")})` : "",
+          failed.length ? `${copy("Update failed")} (${failed.join(", ")}) · ${copy("Update again to retry the remaining languages")}` : "",
+        ].filter(Boolean).join(" · ");
+      });
     } catch (error) {
-      report("บันทึกต้นฉบับแล้ว · " + (error instanceof Error ? error.message : "บันทึกคำแปลไม่สำเร็จ"));
+      report(language => [
+        adminWorkspaceCopy(language, "Original saved"),
+        adminWorkspaceCopy(language, error instanceof Error ? error.message : "Could not save translation"),
+      ].join(" · "));
     }
   };
 
@@ -5919,7 +5936,7 @@ export default function App() {
 
   const saveEventDetails = async () => {
     if (settings.event_schedule_json && !parseEventSchedule(settings.event_schedule_json)) {
-      setSettingsMessage("ตรวจเวลาเริ่ม–สิ้นสุดและวันที่ข้อยกเว้นในปฏิทินรอบกิจกรรม");
+      setSettingsMessage("Check session times and exception dates in the weekly calendar.");
       return false;
     }
     if (timingInfo.registrationStatus === "invalid") {
@@ -5959,7 +5976,13 @@ export default function App() {
         await syncSavedEventTranslations(source, previous, eventId);
       }
     } catch (error) {
-      setEventTranslationStatus({ eventId, text: "บันทึกต้นฉบับแล้ว · " + (error instanceof Error ? error.message : "อัปเดตคำแปลไม่สำเร็จ") });
+      setEventTranslationStatus({
+        eventId,
+        text: language => [
+          adminWorkspaceCopy(language, "Original saved"),
+          adminWorkspaceCopy(language, error instanceof Error ? error.message : "Could not update translations"),
+        ].join(" · "),
+      });
     } finally {
       setUpdatingEventTranslations(false);
     }
@@ -9772,7 +9795,7 @@ export default function App() {
   );
 
   return (
-    <>
+    <AdminLanguageContext.Provider value={language}>
       <AdminWorkspaceFrame
         isChatConsoleTab={isChatConsoleTab}
         isAgentMobileFocusMode={isAgentMobileFocusMode}
@@ -9888,7 +9911,7 @@ export default function App() {
             visible={canEditSettings && !isChatConsoleTab}
             open={insightsPanelOpen}
             onToggle={() => setInsightsPanelOpen((open) => !open)}
-            selectedEventStatusLabel={selectedEvent ? getEventStatusLabel(selectedEvent.effective_status) : "No selected event"}
+            selectedEventStatusLabel={selectedEvent ? localizedEventStatusLabel(selectedEvent.effective_status) : workspaceCopy("No selected event")}
             hasAnyUnsavedSettings={hasAnyUnsavedSettings}
             activeLlmModel={activeLlmModel}
             eventTokens={formatCompactNumber(selectedEventUsage?.total_tokens || 0)}
@@ -9904,8 +9927,8 @@ export default function App() {
               channelAssignments={canEditSettings&&selectedEvent?<EventChannelAssignments key={selectedEvent.id} eventId={selectedEvent.id} channels={channels} eventNames={eventNameById} language={language} busy={eventLoading} locked={selectedEventChannelWritesLocked} onAssign={handleAssignChannelToSelectedEvent} onUnassign={handleUnassignChannelFromSelectedEvent} onSettings={()=>handleNavigateToTab("settings")}/>:null}
               selectedEvent={selectedEvent}
               getEventStatusTone={getEventStatusTone}
-              getEventStatusLabel={getEventStatusLabel}
-              getRegistrationAvailabilityLabel={getRegistrationAvailabilityLabel}
+              getEventStatusLabel={localizedEventStatusLabel}
+              getRegistrationAvailabilityLabel={localizedRegistrationAvailabilityLabel}
               eventSetupDirty={eventSetupDirty}
               saveEventDetails={saveEventDetails}
               saveEventLocalization={async updates => {
@@ -9933,7 +9956,7 @@ export default function App() {
               }))}
               saveEventAndUpdateLanguages={saveEventAndUpdateLanguages}
               updatingEventTranslations={updatingEventTranslations}
-              eventTranslationStatus={eventTranslationStatus?.eventId === selectedEventId ? eventTranslationStatus.text : ""}
+              eventTranslationStatus={eventTranslationStatus?.eventId === selectedEventId ? eventTranslationStatus.text(language) : ""}
               saving={saving}
               handleUpdateEvent={handleUpdateEvent}
               handleEnableWebRegistration={handleEnableWebRegistration}
@@ -10033,7 +10056,7 @@ export default function App() {
                   onEventListQueryChange={setEventListQuery}
                   eventWorkspaceSort={eventWorkspaceSort}
                   onEventWorkspaceSortChange={setEventWorkspaceSort}
-                  eventWorkspaceFilterOptions={eventWorkspaceFilterOptions}
+                  eventWorkspaceFilterOptions={eventWorkspaceFilterOptions.map(option => ({ ...option, label: workspaceCopy(option.label) }))}
                   eventWorkspaceFilter={eventWorkspaceFilter}
                   onEventWorkspaceFilterChange={value=>{setEventWorkspaceFilter(value);if(authUser?.id)try{localStorage.setItem("meetrix-workspace-filter:"+authUser.id,value);}catch{}}}
                   filteredEventWorkspaceEvents={filteredEventWorkspaceEvents}
@@ -10044,10 +10067,10 @@ export default function App() {
                   filteredArchivedEvents={filteredArchivedEvents}
                   recentHistoricalEvents={recentHistoricalEvents}
                   historyEventGroups={historyEventGroups}
-                  liveWorkspaceHeading={liveWorkspaceHeading}
-                  inactiveWorkspaceHeading={inactiveWorkspaceHeading}
-                  archivedWorkspaceHeading={archivedWorkspaceHeading}
-                  historyWorkspaceHeading={historyWorkspaceHeading}
+                  liveWorkspaceHeading={workspaceCopy(liveWorkspaceHeading)}
+                  inactiveWorkspaceHeading={workspaceCopy(inactiveWorkspaceHeading)}
+                  archivedWorkspaceHeading={workspaceCopy(archivedWorkspaceHeading)}
+                  historyWorkspaceHeading={workspaceCopy(historyWorkspaceHeading)}
                   selectedEventId={selectedEventId}
                   isSearchFocused={(id) => isSearchFocused("event", id)}
                   onSelectEvent={handleSelectEvent}
@@ -10060,10 +10083,10 @@ export default function App() {
                     )
                   }
                   getSearchTargetDomId={(id) => getSearchTargetDomId("event", id)}
-                  formatEventWorkspaceDateLabel={formatEventWorkspaceDateLabel}
+                  formatEventWorkspaceDateLabel={value => formatEventWorkspaceDateLabel(value, language)}
                   getEventStatusTone={getEventStatusTone}
-                  getEventStatusLabel={getEventStatusLabel}
-                  getRegistrationAvailabilityLabel={getRegistrationAvailabilityLabel}
+                  getEventStatusLabel={localizedEventStatusLabel}
+                  getRegistrationAvailabilityLabel={localizedRegistrationAvailabilityLabel}
                 />
               )}
               eventWorkspacePanelCollapsed={isSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.eventWorkspaceBrowser)}
@@ -10115,7 +10138,7 @@ export default function App() {
             <ContextScreen
               selectedEvent={selectedEvent}
               getEventStatusTone={getEventStatusTone}
-              getEventStatusLabel={getEventStatusLabel}
+              getEventStatusLabel={localizedEventStatusLabel}
               eventContextDirty={eventContextDirty}
               eventCollapsed={isSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.contextEvent)}
               onToggleEventCollapsed={() => toggleSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.contextEvent)}
@@ -10262,7 +10285,7 @@ export default function App() {
                 onDesktopNotifyEnabledChange={setDesktopNotifyEnabled}
                 desktopNotificationSupported={desktopNotificationSupported}
                 desktopNotifyPermission={desktopNotifyPermission}
-                desktopNotifyPermissionLabel={desktopNotifyPermissionLabel}
+                desktopNotifyPermissionLabel={workspaceCopy(desktopNotifyPermissionLabel)}
                 onRequestDesktopNotificationPermission={requestDesktopNotificationPermission}
                 selectedEventId={selectedEventId}
                 agentExternalChannelCollapsed={isSectionCollapsed(COLLAPSIBLE_SECTION_KEYS.agentExternalChannel)}
@@ -10648,6 +10671,7 @@ export default function App() {
               workspaceOtherEventChannels={workspaceOtherEventChannels}
               setupSelectedChannelId={setupSelectedChannelId}
               eventNameById={eventNameById}
+              messengerPages={channels.filter(channel => channel.platform === "facebook")}
               onFocusSetupChannel={focusSetupChannel}
               onOpenChannelConfigDialog={openChannelConfigDialog}
               onAssignChannelToSelectedEvent={handleAssignChannelToSelectedEvent}
@@ -10765,6 +10789,6 @@ export default function App() {
         onHelpOpenChange={setHelpOpen}
         isChatConsoleTab={isChatConsoleTab}
       />
-    </>
+    </AdminLanguageContext.Provider>
   );
 }
