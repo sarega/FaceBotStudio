@@ -3798,14 +3798,14 @@ export class PostgresAppDatabase implements AppDatabase {
   }
 
   async getChannelSenderEventSelection(channelId: string, senderId: string) {
-    const result = await this.pool.query<{ event_id: string }>(
-      "SELECT event_id FROM channel_sender_event_selections WHERE channel_id = $1 AND sender_id = $2 LIMIT 1",
+    const result = await this.pool.query<{ event_id: string; menu_json: string | null }>(
+      "SELECT event_id, menu_json FROM channel_sender_event_selections WHERE channel_id = $1 AND sender_id = $2 LIMIT 1",
       [String(channelId || "").trim(), String(senderId || "").trim()],
     );
-    return result.rows[0]?.event_id;
+    return result.rows[0];
   }
 
-  async setChannelSenderEventSelection(channelId: string, senderId: string, eventId?: string) {
+  async setChannelSenderEventSelection(channelId: string, senderId: string, eventId?: string, menuJson?: string) {
     const normalizedChannelId = String(channelId || "").trim();
     const normalizedSenderId = String(senderId || "").trim();
     const normalizedEventId = String(eventId || "").trim();
@@ -3818,11 +3818,11 @@ export class PostgresAppDatabase implements AppDatabase {
       return;
     }
     await this.pool.query(
-      `INSERT INTO channel_sender_event_selections (channel_id, sender_id, event_id)
-       VALUES ($1, $2, $3)
+      `INSERT INTO channel_sender_event_selections (channel_id, sender_id, event_id, menu_json)
+       VALUES ($1, $2, $3, $4)
        ON CONFLICT (channel_id, sender_id) DO UPDATE
-       SET event_id = EXCLUDED.event_id, updated_at = CURRENT_TIMESTAMP`,
-      [normalizedChannelId, normalizedSenderId, normalizedEventId],
+       SET event_id = EXCLUDED.event_id, menu_json = EXCLUDED.menu_json, updated_at = CURRENT_TIMESTAMP`,
+      [normalizedChannelId, normalizedSenderId, normalizedEventId, menuJson ?? null],
     );
   }
 

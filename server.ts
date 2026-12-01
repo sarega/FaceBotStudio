@@ -206,9 +206,13 @@ import {
 import { filterRowsAfterContextUpdate } from "./backend/conversationMemory";
 import {
   buildEventSelectedMessage,
+  buildEventQuickReplies,
+  buildChangeEventQuickReplies,
   buildEventSelectionPrompt,
-  isChangeEventCommand,
-  matchEventSelection,
+  getFacebookEventQuickReplyText,
+  resolveEventMenuTurn,
+  type EventQuickReply,
+  type PendingEventMenu,
 } from "./backend/eventSelection";
 import { buildEventLocationSummary, formatEventLocationCompact, resolveEventMapUrl } from "./src/lib/eventLocation";
 import { createPrivateMediaToken, verifyPrivateMediaToken, type PrivateMediaScope } from "./backend/privateMediaAccess";
@@ -581,7 +585,7 @@ function getSystemInstruction(
     campaignOnly ? "Preserve the persona, tone and general response guidance from the Global System Prompt. For factual information about activities, use ONLY the current campaign context, documents and conversation; ignore other event details even if mentioned in the global prompt. Do not offer registration, ticketing or payments through this chat. If information is absent, say so. These scope restrictions override conflicting instructions." : "",
     "Customer-facing language policy (applies to every event and overrides conflicting language instructions in Event Context, knowledge, or earlier replies): Reply in the language of the customer's latest meaningful message. If the customer explicitly requests a response language, use that language. Switch immediately when the customer switches languages, including between Thai, English, and other languages. For brief ambiguous messages (numbers, names, emoji, or yes/no without a clear language), preserve the established language from the customer's recent messages, not the assistant's messages. If no customer language can be determined, default to Thai. Do not infer the response language from the event description, retrieved documents, or system prompt language. Preserve official event names, personal names, and required proper nouns in their original form. Do not add an unsolicited Thai translation to non-Thai replies.",
     currentEventId || currentEventName
-      ? `Current Event Boundary:\n- Event ID: ${currentEventId || "-"}\n- Event Name: ${currentEventName || "-"}\nYou are answering ONLY for this event. Do not use, mention, compare, or infer details from any other event. If the user asks about another event, say this chat only supports the current event.`
+      ? `Current Event Boundary:\n- Event ID: ${currentEventId || "-"}\n- Event Name: ${currentEventName || "-"}\nYou are answering ONLY for this event. Continue the customer's request for the selected event. Never create your own menu for choosing between events, even if Event Context suggests one. If the user asks about another event, say this reply is scoped to the current event.`
       : "",
     eventContext ? `Event Context:\n${eventContext}` : "",
     campaignOnly ? "" : buildPromoGateInstruction(promoGates),
@@ -5577,33 +5581,34 @@ async function resolveFacebookEventForSender(
     routing.activeCandidateIds.map((eventId) => appDb.getEventById(eventId)),
   )).filter(Boolean).map((event) => ({ id: event!.id, name: event!.name }));
 
-  if (candidates.length === 1) {
-    await appDb.setChannelSenderEventSelection(channel.id, senderId, candidates[0].id);
-    return { eventId: candidates[0].id };
+  if (!candidates.length) return {};
+  const stored = await appDb.getChannelSenderEventSelection(channel.id, senderId);
+  const turn = resolveEventMenuTurn(text, candidates, stored);
+  if (turn.kind === "ignore") return {};
+  if (turn.kind === "continue") {
+    if (stored?.event_id !== turn.eventId) await appDb.setChannelSenderEventSelection(channel.id, senderId, turn.eventId);
+    return { eventId: turn.eventId };
+  }
+  if (turn.kind === "chosen") {
+    await appDb.setChannelSenderEventSelection(channel.id, senderId, turn.event.id);
+    return turn.request
+      ? { eventId: turn.event.id, routedText: turn.request }
+      : { eventId: turn.event.id, responseText: buildEventSelectedMessage(turn.event.name, text.startsWith("JAD108_EVENT:") ? "" : text), selectionCompleted: true };
   }
 
-  if (isChangeEventCommand(text)) {
-    await appDb.setChannelSenderEventSelection(channel.id, senderId);
-    return { responseText: buildEventSelectionPrompt(candidates, text) };
-  }
-
-  const chosen = matchEventSelection(text, candidates);
-  if (chosen) {
-    await appDb.setChannelSenderEventSelection(channel.id, senderId, chosen.id);
-    return {
-      eventId: chosen.id,
-      responseText: buildEventSelectedMessage(chosen.name, text),
-      selectionCompleted: true,
-    };
-  }
-
-  const selectedEventId = await appDb.getChannelSenderEventSelection(channel.id, senderId);
-  if (selectedEventId && candidates.some((event) => event.id === selectedEventId)) {
-    return { eventId: selectedEventId };
-  }
-
-  await appDb.setChannelSenderEventSelection(channel.id, senderId);
-  return { responseText: buildEventSelectionPrompt(candidates, text) };
+  const menu: PendingEventMenu & { token: string } = {
+    eventIds: candidates.map(event => event.id),
+    request: turn.request,
+    expiresAt: Date.now() + 30 * 60_000,
+    token: randomUUID(),
+  };
+  // The pending row uses an assigned event as its foreign-key anchor. A choice is active only when menu_json is null.
+  await appDb.setChannelSenderEventSelection(channel.id, senderId, candidates[0].id, JSON.stringify(menu));
+  const languageText = turn.request || (text.startsWith("JAD108_") ? "" : text);
+  return {
+    responseText: buildEventSelectionPrompt(candidates, languageText),
+    quickReplies: buildEventQuickReplies(candidates, menu.token),
+  };
 }
 
 function extractFacebookStyleImageAttachments(webhookEvent: any) {
@@ -12582,6 +12587,7 @@ async function requestOpenRouterChat(
   usageContext?: LlmUsageContext,
   eventId?: string,
   messageParts?: ChatPart[],
+  channel?: string,
 ): Promise<NormalizedChatResponse> {
   if (!process.env.OPENROUTER_API_KEY) {
     throw new Error("OPENROUTER_API_KEY is not configured in .env");
@@ -12626,7 +12632,12 @@ async function requestOpenRouterChat(
       messages: [
         {
           role: "system",
-          content: getSystemInstruction(settings, eventStatus, knowledgeContext, capacitySnapshot, eventId, conversationText),
+          content: [
+            getSystemInstruction(settings, eventStatus, knowledgeContext, capacitySnapshot, eventId, conversationText),
+            channel === "facebook"
+              ? "Messenger style: Answer the question first in one or two short sentences by default. Ask only one follow-up at a time. Do not repeat details the customer already supplied or list unrelated information. Give more detail when requested or when required to complete registration or payment accurately."
+              : "",
+          ].filter(Boolean).join("\n\n"),
         },
         ...normalizeHistoryForOpenRouter(history),
         {
@@ -12953,6 +12964,7 @@ async function generateBotReplyForSender(
     },
     eventId,
     incomingParts,
+    channel,
   );
   let finalResponse = firstResponse;
   let ticketRegistrationIds: string[] = [];
@@ -12997,6 +13009,8 @@ async function generateBotReplyForSender(
         metadata: { request_id: requestId, stage: "tool_followup", tool_count: firstResponse.functionCalls.length },
       },
       eventId,
+      undefined,
+      channel,
     );
   }
 
@@ -13034,6 +13048,7 @@ type FacebookNotificationPayload = {
   recipientId: string;
   text?: string;
   imageUrl?: string;
+  quickReplies?: EventQuickReply[];
 };
 
 function parseFacebookNotificationPayload(delivery: NotificationDeliveryRow): FacebookNotificationPayload {
@@ -13059,7 +13074,8 @@ function parseFacebookNotificationPayload(delivery: NotificationDeliveryRow): Fa
   if (type === "text") {
     const text = normalizeOptionalText(record.text);
     if (!text) throw new NotificationDeliveryError("Facebook text notification payload is incomplete", false);
-    return { type, pageId: pageId || undefined, recipientId, text };
+    const quickReplies = Array.isArray(record.quick_replies) ? record.quick_replies as EventQuickReply[] : undefined;
+    return { type, pageId: pageId || undefined, recipientId, text, quickReplies };
   }
 
   const imageUrl = normalizeOptionalText(record.image_url);
@@ -13077,7 +13093,7 @@ async function sendFacebookNotificationDelivery(delivery: NotificationDeliveryRo
   try {
     const result = payload.type === "image"
       ? await sendFacebookImageMessage(payload.recipientId, payload.imageUrl || "", payload.pageId)
-      : await sendFacebookTextMessage(payload.recipientId, payload.text || "", payload.pageId);
+      : await sendFacebookTextMessage(payload.recipientId, payload.text || "", payload.pageId, payload.quickReplies);
     return {
       provider: "facebook_graph",
       providerMessageId: extractOutboundMessageId(result),
@@ -13210,7 +13226,7 @@ function buildFacebookOutboundIdempotencyKey(eventKey: string | undefined, kind:
 }
 
 async function enqueueFacebookNotification(
-  payload: { type: "text" | "image"; recipientId: string; pageId?: string; text?: string; imageUrl?: string },
+  payload: FacebookNotificationPayload,
   options: { kind: string; idempotencyKey?: string },
 ) {
   const recipientId = normalizeOptionalText(payload.recipientId);
@@ -13234,6 +13250,7 @@ async function enqueueFacebookNotification(
       page_id: pageId || null,
       recipient_id: recipientId,
       ...(payload.type === "text" ? { text: normalizeOptionalText(payload.text) } : { image_url: normalizeOptionalText(payload.imageUrl) }),
+      ...(payload.quickReplies?.length ? { quick_replies: payload.quickReplies } : {}),
     }),
     idempotency_key: idempotencyKey,
     provider: "facebook_graph",
@@ -13256,12 +13273,12 @@ async function enqueueFacebookTextMessage(
   recipientId: string,
   text: string,
   pageId?: string,
-  options?: { idempotencyKey?: string; kind?: string },
+  options?: { idempotencyKey?: string; kind?: string; quickReplies?: EventQuickReply[] },
 ) {
   const normalizedText = normalizeOptionalText(text);
   if (!normalizedText) throw new Error("Facebook message text is required");
   return enqueueFacebookNotification(
-    { type: "text", recipientId, pageId, text: normalizedText },
+    { type: "text", recipientId, pageId, text: normalizedText, quickReplies: options?.quickReplies },
     { kind: options?.kind || "facebook.message.text", idempotencyKey: options?.idempotencyKey },
   );
 }
@@ -13285,7 +13302,7 @@ async function enqueueFacebookImageMessage(
   );
 }
 
-async function sendFacebookTextMessage(recipientId: string, text: string, pageId?: string) {
+async function sendFacebookTextMessage(recipientId: string, text: string, pageId?: string, quickReplies?: EventQuickReply[]) {
   const pageAccessToken = await getFacebookAccessToken(pageId);
   if (!pageAccessToken) {
     throw new FacebookGraphDeliveryError("PAGE_ACCESS_TOKEN is not configured", false);
@@ -13301,7 +13318,7 @@ async function sendFacebookTextMessage(recipientId: string, text: string, pageId
     body: JSON.stringify({
       messaging_type: "RESPONSE",
       recipient: { id: recipientId },
-      message: { text },
+      message: { text, ...(quickReplies?.length ? { quick_replies: quickReplies } : {}) },
     }),
   });
 
@@ -13820,7 +13837,10 @@ async function handleIncomingFacebookText(
   const outboundIdempotencyKey = (kind: string, suffix = "") =>
     buildFacebookOutboundIdempotencyKey(messageMid || dedupKey, kind, suffix);
 
-  const selection = await resolveFacebookEventForSender(routing, senderId, trimmed);
+  const selection = await runSerializedInboundTask(
+    JSON.stringify(["facebook-event-selection", routing.channel?.id, senderId]),
+    () => resolveFacebookEventForSender(routing, senderId, trimmed),
+  );
   if (selection.responseText) {
     if (selection.eventId && selection.selectionCompleted) {
       await saveMessage(senderId, trimmed, "incoming", selection.eventId, pageId, attachments);
@@ -13828,6 +13848,7 @@ async function handleIncomingFacebookText(
     await enqueueFacebookTextMessage(senderId, selection.responseText, pageId, {
       kind: "facebook.inbound.selection",
       idempotencyKey: outboundIdempotencyKey("selection"),
+      quickReplies: selection.quickReplies ?? (routing.activeCandidateIds.length > 1 ? buildChangeEventQuickReplies(selection.responseText) : undefined),
     });
     if (selection.eventId && selection.selectionCompleted) {
       await saveMessage(senderId, selection.responseText, "outgoing", selection.eventId, pageId);
@@ -13837,7 +13858,8 @@ async function handleIncomingFacebookText(
   if (!selection.eventId) return;
 
   const eventId = selection.eventId;
-  const paidCommand = (await getSettingsMap(eventId)).event_type === "campaign" ? null : parsePaidMessengerCommand(trimmed);
+  const routedText = selection.routedText ?? trimmed;
+  const paidCommand = (await getSettingsMap(eventId)).event_type === "campaign" ? null : parsePaidMessengerCommand(routedText);
   if (paidCommand && (!("natural" in paidCommand) || await appDb.readPaidMode(eventId))) {
     if (!pageId || !routing.channel?.is_active || !String(process.env.FACEBOOK_APP_SECRET || "").trim()) return;
     const { thai } = paidCommand;
@@ -13930,10 +13952,11 @@ async function handleIncomingFacebookText(
     }
     await enqueueFacebookTextMessage(senderId, reply, pageId, {
       kind: "facebook.paid_booking.status", idempotencyKey: outboundIdempotencyKey("paid-command"),
+      quickReplies: routing.activeCandidateIds.length > 1 ? buildChangeEventQuickReplies(routedText) : undefined,
     });
     return;
   }
-  await saveMessage(senderId, trimmed, "incoming", eventId, pageId, attachments);
+  await saveMessage(senderId, routedText, "incoming", eventId, pageId, attachments);
   const conversationKey = buildInboundConversationKey("facebook", senderId, eventId, pageId);
   markInboundConversationActivity(conversationKey);
 
@@ -13980,6 +14003,7 @@ async function handleIncomingFacebookText(
       await enqueueFacebookTextMessage(senderId, replyText, pageId, {
         kind: "facebook.inbound.reply",
         idempotencyKey: outboundIdempotencyKey("reply"),
+        quickReplies: routing.activeCandidateIds.length > 1 ? buildChangeEventQuickReplies(routedText) : undefined,
       });
       await saveMessage(senderId, replyText, "outgoing", eventId, pageId);
     }
@@ -14522,7 +14546,8 @@ function normalizeFacebookInboundJob(webhookEvent: any): FacebookInboundJob | nu
   const senderId = String(webhookEvent?.sender?.id || "").trim();
   const pageId = String(webhookEvent?.recipient?.id || "").trim();
   const text = String(
-    webhookEvent?.message?.text
+    getFacebookEventQuickReplyText(webhookEvent?.message)
+    || webhookEvent?.message?.text
     || webhookEvent?.postback?.payload
     || webhookEvent?.postback?.title
     || "",

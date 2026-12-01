@@ -1312,8 +1312,8 @@ export interface AppDatabase {
   assignChannelAccount(channelId: string, eventId: string): Promise<ChannelAccountRow | undefined>;
   unassignChannelAccount(channelId: string, eventId?: string): Promise<ChannelAccountRow | undefined>;
   listEventIdsForChannel(platform: ChannelPlatform, externalId: string): Promise<string[]>;
-  getChannelSenderEventSelection(channelId: string, senderId: string): Promise<string | undefined>;
-  setChannelSenderEventSelection(channelId: string, senderId: string, eventId?: string): Promise<void>;
+  getChannelSenderEventSelection(channelId: string, senderId: string): Promise<{ event_id: string; menu_json: string | null } | undefined>;
+  setChannelSenderEventSelection(channelId: string, senderId: string, eventId?: string, menuJson?: string): Promise<void>;
   resolveEventIdForChannel(platform: ChannelPlatform, externalId: string): Promise<string | undefined>;
   listFacebookPages(): Promise<FacebookPageRow[]>;
   getFacebookPageByPageId(pageId: string): Promise<FacebookPageRow | undefined>;

@@ -3,9 +3,13 @@ import test from "node:test";
 
 import {
   buildEventSelectedMessage,
+  buildEventQuickReplies,
   buildEventSelectionPrompt,
+  CHANGE_EVENT_QUICK_REPLY,
+  getFacebookEventQuickReplyText,
   isChangeEventCommand,
   matchEventSelection,
+  resolveEventMenuTurn,
 } from "./eventSelection";
 
 const events = [
@@ -39,4 +43,47 @@ test("selected event language follows the latest message, not the event title", 
   assert.equal(buildEventSelectedMessage("งานไทย", "Please select event 1"), "งานไทย selected. Please send your question.");
   assert.match(buildEventSelectedMessage("English Summit", "เลือกงานนี้"), /^เลือก English Summit แล้ว/);
   assert.match(buildEventSelectedMessage("งานไทย", "1"), /selected/);
+});
+
+test("numbered event choices use the displayed order and resume the original request", () => {
+  const request = "สนใจลงทะเบียนค่ะ";
+  assert.deepEqual(resolveEventMenuTurn(request, events), { kind: "menu", request });
+  const pending = { event_id: "evt_1", menu_json: JSON.stringify({
+    eventIds: ["evt_1", "evt_2"], request, expiresAt: Date.now() + 60_000,
+  }) };
+  for (const reply of ["2", "ข้อ 2 ค่ะ", "๒", "２", "English Summit"]) {
+    assert.deepEqual(resolveEventMenuTurn(reply, [...events].reverse(), pending), {
+      kind: "chosen", event: events[1], request,
+    });
+  }
+  assert.deepEqual(resolveEventMenuTurn("2", [events[0]], pending), { kind: "menu", request });
+  assert.deepEqual(resolveEventMenuTurn("3", events, pending), { kind: "menu", request });
+  const selected = { event_id: "evt_2", menu_json: null };
+  assert.deepEqual(resolveEventMenuTurn("1", events, selected), { kind: "continue", eventId: "evt_2" });
+  assert.deepEqual(resolveEventMenuTurn("เปลี่ยนงาน", events, selected), { kind: "menu", request: "" });
+  assert.deepEqual(resolveEventMenuTurn("2", events), { kind: "menu", request: "" });
+});
+
+test("Messenger buttons use the saved menu and ignore taps from obsolete menus", () => {
+  const token = "aa444528-80a5-4c21-83b2-37234ed29593";
+  const request = "ขอลงทะเบียน";
+  const buttons = buildEventQuickReplies(events, token);
+  const stored = { event_id: events[0].id, menu_json: JSON.stringify({
+    token, eventIds: events.map(event => event.id), request, expiresAt: Date.now() + 60_000,
+  }) };
+  assert.equal(getFacebookEventQuickReplyText({ quick_reply: buttons[1] }), buttons[1].payload);
+  assert.deepEqual(resolveEventMenuTurn(buttons[1].payload, [...events].reverse(), stored), {
+    kind: "chosen", event: events[1], request,
+  });
+  assert.deepEqual(resolveEventMenuTurn(buttons[1].payload, events, { event_id: events[0].id, menu_json: null }), {
+    kind: "ignore",
+  });
+  assert.deepEqual(resolveEventMenuTurn(CHANGE_EVENT_QUICK_REPLY, events, { event_id: events[1].id, menu_json: null }), {
+    kind: "menu", request: "",
+  });
+  const many = buildEventQuickReplies(Array.from({ length: 15 }, (_, i) => ({
+    id: String(i), name: "งานสมาธิและกิจกรรมที่ปราณบุรี🏖️",
+  })), token);
+  assert.equal(many.length, 13);
+  assert.ok(many.every(button => button.title.length <= 20));
 });

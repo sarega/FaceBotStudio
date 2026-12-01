@@ -15,7 +15,7 @@ const CHANGE_EVENT_COMMANDS = new Set([
 ]);
 
 function normalize(value: unknown) {
-  return String(value || "").trim().toLocaleLowerCase();
+  return String(value || "").normalize("NFKC").trim().toLocaleLowerCase();
 }
 
 export function isChangeEventCommand(text: string) {
@@ -24,11 +24,88 @@ export function isChangeEventCommand(text: string) {
 
 export function matchEventSelection(text: string, candidates: EventSelectionCandidate[]) {
   const normalized = normalize(text);
-  const numberMatch = normalized.match(/^(?:(?:event|งาน|อีเวนต์)\s*)?#?\s*(\d+)$/u);
-  if (numberMatch) {
-    return candidates[Number(numberMatch[1]) - 1];
+  const number = readEventSelectionNumber(text);
+  if (number !== undefined) return candidates[number - 1];
+  const matches = candidates.filter(event => normalize(event.name) === normalized);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function readEventSelectionNumber(text: string) {
+  const normalized = normalize(text).replace(/[๐-๙]/g, digit => String(digit.charCodeAt(0) - 0x0E50));
+  const match = /^(?:(?:เลือก\s*)?(?:event|งาน|อีเวนต์|ข้อ|หมายเลข|เบอร์|option)\s*(?:ที่\s*)?)?#?\s*(\d+)\s*(?:ค่ะ|คะ|ครับ|จ้า)?[.)!]?$/u.exec(normalized);
+  return match ? Number(match[1]) : undefined;
+}
+
+export type PendingEventMenu = {
+  eventIds: string[];
+  request: string;
+  expiresAt: number;
+  token?: string;
+};
+
+const EVENT_QUICK_REPLY = /^JAD108_EVENT:([a-f0-9-]{36}):(\d+)$/;
+export const CHANGE_EVENT_QUICK_REPLY = "JAD108_CHANGE_EVENT";
+
+export type EventQuickReply = { content_type: "text"; title: string; payload: string };
+
+export function buildEventQuickReplies(candidates: EventSelectionCandidate[], token: string): EventQuickReply[] {
+  return candidates.slice(0, 13).map((event, index) => {
+    const label = `${index + 1}. ${event.name.replace(/\s+/g, " ").trim()}`;
+    const fitted = label.length > 20 ? label.slice(0, 19).replace(/[\uD800-\uDBFF]$/, "") + "…" : label;
+    return {
+      content_type: "text",
+      title: fitted,
+      payload: `JAD108_EVENT:${token}:${index + 1}`,
+    };
+  });
+}
+
+export function buildChangeEventQuickReplies(customerMessage: string): EventQuickReply[] {
+  const thai = ["th", "mixed"].includes(detectSelectionLanguage(customerMessage));
+  return [{ content_type: "text", title: thai ? "เปลี่ยนงาน" : "Change event", payload: CHANGE_EVENT_QUICK_REPLY }];
+}
+
+export function getFacebookEventQuickReplyText(message: { quick_reply?: { payload?: unknown } } | undefined) {
+  const payload = message?.quick_reply?.payload;
+  return typeof payload === "string" && (payload === CHANGE_EVENT_QUICK_REPLY || EVENT_QUICK_REPLY.test(payload))
+    ? payload : undefined;
+}
+
+export function readPendingEventMenu(raw: string | null, now = Date.now()): PendingEventMenu | undefined {
+  if (!raw) return;
+  try {
+    const menu = JSON.parse(raw) as PendingEventMenu;
+    if (Array.isArray(menu.eventIds) && menu.eventIds.every(id => typeof id === "string") &&
+      typeof menu.request === "string" && Number.isFinite(menu.expiresAt) && menu.expiresAt > now) return menu;
+  } catch {
+    return;
   }
-  return candidates.find((event) => normalize(event.name) === normalized);
+}
+
+export function resolveEventMenuTurn(
+  text: string,
+  candidates: EventSelectionCandidate[],
+  stored?: { event_id: string; menu_json: string | null },
+) {
+  const menu = readPendingEventMenu(stored?.menu_json ?? null);
+  const button = EVENT_QUICK_REPLY.exec(text);
+  const number = button ? Number(button[2]) : readEventSelectionNumber(text);
+  const selected = stored && !stored.menu_json && candidates.find(event => event.id === stored.event_id);
+  const change = text === CHANGE_EVENT_QUICK_REPLY || isChangeEventCommand(text);
+  if (button && button[1] !== menu?.token) {
+    return selected ? { kind: "ignore" } as const : { kind: "menu", request: menu?.request ?? "" } as const;
+  }
+  if (candidates.length === 1 && !stored?.menu_json && !change) {
+    return { kind: "continue", eventId: candidates[0].id } as const;
+  }
+  const chosenId = number !== undefined ? menu?.eventIds[number - 1] : undefined;
+  const chosen = !change && (number === undefined
+    ? matchEventSelection(text, candidates)
+    : candidates.find(event => event.id === chosenId));
+  if (chosen) return { kind: "chosen", event: chosen, request: menu?.request ?? "" } as const;
+  if (selected && !change) return { kind: "continue", eventId: selected.id } as const;
+  const request = change ? "" : menu?.request || (number === undefined ? text.slice(0, 8000) : "");
+  return { kind: "menu", request } as const;
 }
 
 export type SelectionLanguage = "th" | "en" | "ja" | "zh" | "ko" | "es" | "fr" | "mixed";
