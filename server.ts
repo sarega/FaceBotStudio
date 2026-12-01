@@ -210,11 +210,16 @@ import {
   buildEventQuickReplies,
   buildChangeEventQuickReplies,
   buildEventSelectionPrompt,
+  buildEventSelectionHint,
+  buildGeneralMessengerReply,
+  detectSelectionLanguage,
   getFacebookEventQuickReplyText,
+  readPendingEventMenu,
   resolveEventMenuTurn,
   type EventQuickReply,
   type PendingEventMenu,
 } from "./backend/eventSelection";
+import { readFacebookRegistrationSubmission } from "./backend/facebookRegistration";
 import { buildEventLocationSummary, formatEventLocationCompact, resolveEventMapUrl } from "./src/lib/eventLocation";
 import { createPrivateMediaToken, verifyPrivateMediaToken, type PrivateMediaScope } from "./backend/privateMediaAccess";
 import { verifyTicketAccessToken, type TicketImageFormat } from "./backend/ticketAccess";
@@ -263,6 +268,7 @@ const PENDING_CANCELLATION_INTENT_TTL_MS = Math.max(
   Number.parseInt(process.env.PENDING_CANCELLATION_INTENT_TTL_MS || String(1000 * 60 * 30), 10) || 1000 * 60 * 30,
 );
 const BOT_TEMPORARY_FAILURE_MESSAGE = "ขออภัย ระบบตอบกลับอัตโนมัติขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้งภายหลัง";
+const BOT_RETRY_ALREADY_ANSWERED = "This message has already been answered.";
 const PUBLIC_CHAT_ATTENTION_SUPPRESSION_MS = 5 * 60 * 1000;
 const OUTREACH_REPLY_WINDOW_MS = Math.max(60 * 60 * 1000, Number.parseInt(process.env.OUTREACH_REPLY_WINDOW_HOURS || "24", 10) * 60 * 60 * 1000 || 24 * 60 * 60 * 1000);
 const IS_PRODUCTION = String(process.env.NODE_ENV || "").trim().toLowerCase() === "production";
@@ -456,6 +462,7 @@ type FailedInboundTurn = {
   inputText: string;
   inputParts?: ChatPart[];
   history: ChatHistoryMessage[];
+  highestPendingMessageId?: number;
   recordedAt: number;
   reason?: string;
 };
@@ -621,15 +628,15 @@ function getSystemInstruction(
     "Do not add another greeting when replying to a follow-up in the same active exchange.",
     "Keep follow-up replies brief and specific. Do not restart the conversation summary unless the user asks for a recap.",
     ...(!campaignOnly ? ["Ask for registration details only after the user clearly wants to register or explicitly confirms they want to continue.",
-    "Summarize registration details exactly once, immediately before calling the registerUser tool.",
-    "When you have collected the user's first name, last name, and phone number (and optionally email), use the registerUser tool to complete the registration.",
+    "When someone asks to register and supplies a first name, last name and phone, call registerUser immediately. Email is optional. Ask only for required information that is missing or unclear. Do not repeat contact details or ask for confirmation before registering.",
+    "If the customer confirms registration details requested earlier, complete registration using those details. The event for this conversation is already selected by the system. Do not ask the customer to pick that event again.",
     "After registerUser succeeds, the system sends the attendee's QR/PNG ticket separately in the same chat when the channel supports images. Never say that this system does not send a barcode, QR code, or ticket image. If the attendee cannot see the image, tell them to wait briefly or ask the admin for the Registration ID as a fallback; do not deny that a ticket image is sent.",
     smsConsentEnabled
       ? "After a successful registration, ask whether the attendee explicitly agrees to receive SMS reminders for this event at their registered phone number. Never treat an unclear answer as consent. When they clearly answer yes or no, use setSmsConsent."
       : "SMS reminders are unavailable for this event. Do not ask for SMS notification consent or promise SMS reminders.",
     "Politely ask for any missing information one by one.",
     "If registration fails (e.g. limit reached or period closed), explain why to the user.",
-    "If registration is rejected because the same first+last name already exists, explain that this event blocks duplicate full names and ask for a different attendee name.",
+    "If the first and last name already match a registration, explain that the name is already registered. Do not ask the customer to change their name or disclose an unverified Registration ID.",
     "If a user wants to cancel, only cancel registrations for the current event conversation. Never assume a cancellation should affect another event.",
     "If the user does not have a Registration ID, ask for the attendee's full name plus phone number or email. On channels like Facebook or LINE, you may also use the current chat sender to narrow the match, but still stay within the current event only.",
     "If the user asks to cancel all registrations or tickets from this chat, use cancelRegistration with cancel_all=true. The tool will list every attendee in this current event/chat and require confirmation; never cancel only the chat sender or the first attendee for an all request.",
@@ -815,7 +822,7 @@ function clearInboundConversationRuntimeStateForSender(channel: string, senderId
 
 function rememberFailedInboundTurn(
   conversationKey: string,
-  turn: { inputText: string; inputParts?: ChatPart[]; history: ChatHistoryMessage[] },
+  turn: { inputText: string; inputParts?: ChatPart[]; history: ChatHistoryMessage[]; highestPendingMessageId?: number },
   reason?: string,
 ) {
   const inputText = String(turn.inputText || "").trim();
@@ -827,6 +834,7 @@ function rememberFailedInboundTurn(
     inputText,
     inputParts,
     history: Array.isArray(turn.history) ? turn.history : [],
+    highestPendingMessageId: turn.highestPendingMessageId,
     recordedAt: now,
     reason: String(reason || "").slice(0, 500) || undefined,
   });
@@ -1194,7 +1202,9 @@ async function buildPendingConversationTurn(
   );
   const historyRows = await filterConversationRowsForCurrentContext(rows.filter((row) => {
     if (row.id <= boundaryMessageId) return true;
-    return row.type === "incoming" && priorPendingRowIds.has(row.id);
+    // The handled watermark tracks incoming IDs. Keep replies sent after it
+    // so a new incoming turn can continue from the bot's latest question.
+    return row.type === "outgoing" ? row.id < latestPendingRow.id : priorPendingRowIds.has(row.id);
   }), eventId);
   const latestVisibleOutgoingRow = historyRows.find(
     (row) => row.type === "outgoing" && normalizeMessageTextForHistory(row.text || ""),
@@ -1338,6 +1348,12 @@ async function buildLatestIncomingRetryTurn(senderId: string, eventId: string, r
     (row) => row.type === "incoming" && buildStoredMessageComparableSignature(row),
   );
   if (!latestIncomingRow) return null;
+  const alreadyAnswered = rows.some((row) => {
+    if (row.type !== "outgoing" || row.id <= latestIncomingRow.id) return false;
+    const text = normalizeMessageTextForHistory(row.text || "");
+    return Boolean(text && text !== BOT_TEMPORARY_FAILURE_MESSAGE);
+  });
+  if (alreadyAnswered) throw new Error(BOT_RETRY_ALREADY_ANSWERED);
 
   const inputText = buildStoredMessageInputText(latestIncomingRow);
   const inputParts = buildChatPartsFromStoredMessageRow(latestIncomingRow);
@@ -1351,13 +1367,16 @@ async function buildLatestIncomingRetryTurn(senderId: string, eventId: string, r
     inputText,
     inputParts,
     history: buildChatHistoryFromRows(historyRows),
+    highestPendingMessageId: latestIncomingRow.id,
     source: "latest-incoming",
   } as const;
 }
 
 async function buildRetryTurnForConversation(conversationKey: string, senderId: string, eventId: string, routeId?: string | null) {
+  const latestIncomingTurn = await buildLatestIncomingRetryTurn(senderId, eventId, routeId);
+  if (!latestIncomingTurn) return null;
   const failedTurn = getFailedInboundTurn(conversationKey);
-  if (failedTurn) {
+  if (failedTurn?.highestPendingMessageId === latestIncomingTurn.highestPendingMessageId) {
     return {
       inputText: failedTurn.inputText,
       inputParts: failedTurn.inputParts || [],
@@ -1367,8 +1386,6 @@ async function buildRetryTurnForConversation(conversationKey: string, senderId: 
     } as const;
   }
 
-  const latestIncomingTurn = await buildLatestIncomingRetryTurn(senderId, eventId, routeId);
-  if (!latestIncomingTurn) return null;
   return {
     ...latestIncomingTurn,
     reason: null,
@@ -5589,12 +5606,14 @@ async function resolveFacebookEventForSender(
   if (!channel || routing.activeCandidateIds.length === 0) return {};
   const candidates = (await Promise.all(
     routing.activeCandidateIds.map(async (eventId) => {
-      const [event, label] = await Promise.all([
+      const multiEvent = routing.activeCandidateIds.length > 1;
+      const [event, label, venue] = await Promise.all([
         appDb.getEventById(eventId),
-        routing.activeCandidateIds.length > 1 ? appDb.getSettingValue("event_messenger_label", eventId) : undefined,
+        multiEvent ? appDb.getSettingValue("event_messenger_label", eventId) : undefined,
+        multiEvent ? appDb.getSettingValue("event_venue_name", eventId) : undefined,
       ]);
       return event?.effective_status === "active"
-        ? { id: event.id, name: event.name, messengerLabel: normalizeMessengerEventLabel(label ?? "") }
+        ? { id: event.id, name: event.name, messengerLabel: normalizeMessengerEventLabel(label ?? ""), venueName: venue }
         : null;
     }),
   )).filter(event => event !== null);
@@ -5603,6 +5622,15 @@ async function resolveFacebookEventForSender(
   const stored = await appDb.getChannelSenderEventSelection(channel.id, senderId);
   const turn = resolveEventMenuTurn(text, candidates, stored);
   if (turn.kind === "ignore") return {};
+  if (turn.kind === "general") return { general: true };
+  if (turn.kind === "clarify") {
+    const menu = readPendingEventMenu(stored?.menu_json ?? null);
+    if (stored && menu && menu.request !== turn.request) {
+      await appDb.setChannelSenderEventSelection(channel.id, senderId, stored.event_id, JSON.stringify({ ...menu, request: turn.request }));
+    }
+    const languageText = detectSelectionLanguage(text) === "mixed" || text.startsWith("JAD108_") ? turn.request : text;
+    return { responseText: buildEventSelectionHint(languageText) };
+  }
   if (turn.kind === "continue") {
     if (stored?.event_id !== turn.eventId) await appDb.setChannelSenderEventSelection(channel.id, senderId, turn.eventId);
     return { eventId: turn.eventId };
@@ -5627,6 +5655,34 @@ async function resolveFacebookEventForSender(
     responseText: buildEventSelectionPrompt(candidates, languageText),
     quickReplies: buildEventQuickReplies(candidates, menu.token),
   };
+}
+
+async function replyToGeneralFacebookInquiry(text: string) {
+  if (!process.env.OPENROUTER_API_KEY || !text ||
+    /^(?:(?:สวัสดี|หวัดดี|ขอบคุณ(?:มาก)?)(?:\s*(?:ค่ะ|ครับ|คะ))?|hello|hi|hey|thanks|thank you)[.!\s]*$/iu.test(text)) {
+    return buildGeneralMessengerReply(text);
+  }
+  try {
+    const settings = await getSettingsMap();
+    const { upstream, payload } = await requestOpenRouter({
+      path: "chat/completions",
+      timeoutMs: LLM_REQUEST_TIMEOUT_MS,
+      context: { source: "channel_reply", metadata: { stage: "facebook_general_inquiry" } },
+      body: {
+        model: chatbotModel({ global_llm_model: settings.global_llm_model }, DEFAULT_OPENROUTER_MODEL),
+        max_tokens: 180,
+        messages: [
+          { role: "system", content: "You are a friendly assistant for this Messenger Page. Reply in the user's language in one or two short sentences. Answer general questions normally when you know the answer. You have no selected event, attendee records, or tools. Never guess an event's details or claim that you performed an action. If an answer genuinely depends on a particular event, briefly ask which event they mean, without listing events or requiring a button tap." },
+          { role: "user", content: text.slice(0, 8000) },
+        ],
+      },
+    });
+    const reply = payload?.choices?.[0]?.message?.content;
+    if (upstream.ok && typeof reply === "string" && reply.trim()) return reply.trim();
+  } catch (error) {
+    console.warn("Failed to answer general Messenger inquiry:", error instanceof Error ? error.message : String(error));
+  }
+  return buildGeneralMessengerReply(text);
 }
 
 function extractFacebookStyleImageAttachments(webhookEvent: any) {
@@ -6106,6 +6162,7 @@ async function retryBotReplyForOutboundTarget(target: ManualOutboundTarget) {
       retryTurn.history,
       retryTurn.inputParts || [],
       target.externalId,
+      channel,
     );
 
     const replyText = String(result.text || "").trim();
@@ -12957,9 +13014,6 @@ async function generateBotReplyForSender(
   channel?: string,
 ): Promise<BotReplyResult> {
   const settings = await getSettingsMap(eventId);
-  const documents = await getEventDocuments(eventId);
-  const chunks = await getEventDocumentChunkEmbeddings(eventId);
-  const knowledgeContext = await buildKnowledgeContext(eventId, documents, chunks, incomingText);
   const event = await appDb.getEventById(eventId);
   const history = (historyOverride || await getMessageHistoryForSender(
     senderId,
@@ -12968,6 +13022,59 @@ async function generateBotReplyForSender(
     routeId,
   )).slice(-MODEL_HISTORY_MESSAGE_LIMIT);
 
+  if (channel === "facebook" && routeId && event?.effective_status === "active"
+    && settings.event_type !== "campaign" && !incomingParts.some((part) => part.image)) {
+    const contact = readFacebookRegistrationSubmission(incomingText, history);
+    if (contact && !(await appDb.readPaidMode(eventId))) {
+      const existing = (await appDb.listRegistrationsBySenderIds([senderId], eventId)).find((row) =>
+        row.status !== "cancelled" && row.channel_platform === "facebook" && row.channel_external_id === routeId
+        && row.first_name.toLowerCase() === contact.first_name.toLowerCase()
+        && row.last_name.toLowerCase() === contact.last_name.toLowerCase()
+        && row.phone.replace(/[ -]/g, "").replace(/^\+66/, "0") === contact.phone.replace(/^\+66/, "0"),
+      );
+      const thai = /[\u0e00-\u0e7f]/u.test(incomingText);
+      if (existing) {
+        return {
+          text: thai ? `มีรายการลงทะเบียนแล้วค่ะ เลขลงทะเบียน ${existing.id}`
+            : `You're already registered. Registration ID: ${existing.id}.`,
+          ticketRegistrationIds: [existing.id],
+        };
+      }
+      const result = await createRegistration({
+        ...contact, sender_id: senderId, event_id: eventId,
+        channel_platform: "facebook", channel_external_id: routeId,
+      }, { source: "attendee_bot_tool" });
+      if (result.statusCode === 200 && typeof result.content.id === "string") {
+        const consent = String(settings.public_bot_sms_consent_enabled || "0") === "1"
+          ? thai ? "\nยินยอมรับข้อความ SMS เกี่ยวกับอีเวนต์นี้ไหมคะ?" : "\nDo you agree to receive SMS updates about this event?"
+          : "";
+        return {
+          text: (thai ? `ลงทะเบียนสำเร็จค่ะ เลขลงทะเบียน ${result.content.id}`
+            : `You're registered. Registration ID: ${result.content.id}.`) + consent,
+          ticketRegistrationIds: [result.content.id],
+        };
+      }
+      const error = String(result.content.error || "");
+      const reason = ({
+        "Registration limit reached": ["ที่นั่งเต็มแล้วค่ะ", "This event is full."],
+        "Registration has closed": ["ปิดรับลงทะเบียนแล้วค่ะ", "Registration has closed."],
+        "Registration has not started yet": ["ยังไม่เปิดรับลงทะเบียนค่ะ", "Registration has not opened yet."],
+        "An attendee with this first and last name is already registered for this event": [
+          "มีชื่อและนามสกุลนี้ในรายชื่อแล้วค่ะ หากต้องการตรวจสอบรายการ กรุณาติดต่อผู้จัดงาน",
+          "This name is already registered. Please contact the organizer to check the registration.",
+        ],
+      } as Record<string, [string, string]>)[error];
+      if (reason) return { text: reason[thai ? 0 : 1], ticketRegistrationIds: [] };
+      return {
+        text: thai ? "ลงทะเบียนไม่สำเร็จค่ะ กรุณาติดต่อผู้จัดงาน" : "Registration could not be completed. Please contact the organizer.",
+        ticketRegistrationIds: [],
+      };
+    }
+  }
+
+  const documents = await getEventDocuments(eventId);
+  const chunks = await getEventDocumentChunkEmbeddings(eventId);
+  const knowledgeContext = await buildKnowledgeContext(eventId, documents, chunks, incomingText);
   const requestId = randomUUID();
   const firstResponse = await requestOpenRouterChat(
     incomingText,
@@ -13011,7 +13118,7 @@ async function generateBotReplyForSender(
     };
 
     finalResponse = await requestOpenRouterChat(
-      "Continue based on the tool results. Reply to the user in plain text only.",
+      "Reply briefly in plain text using the tool results. If registration succeeded, confirm it with the registration ID. Do not ask to pick the event or confirm the registration again.",
       [
         ...history,
         { role: "user", parts: incomingParts.length > 0 ? incomingParts : [{ text: incomingText }] },
@@ -13859,6 +13966,13 @@ async function handleIncomingFacebookText(
     JSON.stringify(["facebook-event-selection", routing.channel?.id, senderId]),
     () => resolveFacebookEventForSender(routing, senderId, trimmed),
   );
+  if (selection.general) {
+    await enqueueFacebookTextMessage(senderId, await replyToGeneralFacebookInquiry(trimmed), pageId, {
+      kind: "facebook.inbound.general",
+      idempotencyKey: outboundIdempotencyKey("general"),
+    });
+    return;
+  }
   if (selection.responseText) {
     if (selection.eventId && selection.selectionCompleted) {
       await saveMessage(senderId, trimmed, "incoming", selection.eventId, pageId, attachments);
@@ -13866,7 +13980,8 @@ async function handleIncomingFacebookText(
     await enqueueFacebookTextMessage(senderId, selection.responseText, pageId, {
       kind: "facebook.inbound.selection",
       idempotencyKey: outboundIdempotencyKey("selection"),
-      quickReplies: selection.quickReplies ?? (routing.activeCandidateIds.length > 1 ? buildChangeEventQuickReplies(selection.responseText) : undefined),
+      quickReplies: selection.quickReplies ?? (selection.selectionCompleted && routing.activeCandidateIds.length > 1
+        ? buildChangeEventQuickReplies(selection.responseText) : undefined),
     });
     if (selection.eventId && selection.selectionCompleted) {
       await saveMessage(senderId, selection.responseText, "outgoing", selection.eventId, pageId);
@@ -22717,8 +22832,11 @@ async function startServer() {
         ...result,
       });
     } catch (error) {
-      console.error("Failed to retry bot reply manually:", error);
       const message = error instanceof Error ? error.message : "Failed to retry bot reply";
+      if (message === BOT_RETRY_ALREADY_ANSWERED) {
+        return res.status(409).json({ error: message, code: "already_answered" });
+      }
+      console.error("Failed to retry bot reply manually:", error);
       const lower = message.toLowerCase();
       const statusCode =
         lower.includes("required")

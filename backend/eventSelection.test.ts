@@ -51,17 +51,42 @@ test("numbered event choices use the displayed order and resume the original req
   const pending = { event_id: "evt_1", menu_json: JSON.stringify({
     eventIds: ["evt_1", "evt_2"], request, expiresAt: Date.now() + 60_000,
   }) };
-  for (const reply of ["2", "ข้อ 2 ค่ะ", "๒", "２", "English Summit"]) {
+  for (const reply of ["2", "ข้อ 2 ค่ะ", "๒", "２", "สอง", "เอาอันที่สองครับ", "English Summit"]) {
     assert.deepEqual(resolveEventMenuTurn(reply, [...events].reverse(), pending), {
       kind: "chosen", event: events[1], request,
     });
   }
   assert.deepEqual(resolveEventMenuTurn("2", [events[0]], pending), { kind: "menu", request });
-  assert.deepEqual(resolveEventMenuTurn("3", events, pending), { kind: "menu", request });
+  assert.deepEqual(resolveEventMenuTurn("3", events, pending), { kind: "clarify", request });
   const selected = { event_id: "evt_2", menu_json: null };
   assert.deepEqual(resolveEventMenuTurn("1", events, selected), { kind: "continue", eventId: "evt_2" });
   assert.deepEqual(resolveEventMenuTurn("เปลี่ยนงาน", events, selected), { kind: "menu", request: "" });
   assert.deepEqual(resolveEventMenuTurn("2", events), { kind: "menu", request: "" });
+});
+
+test("Messenger answers general openings and routes distinctive Thai place names without a tap", () => {
+  const candidates = [
+    { id: "center", name: "งานสมาธิที่เซ็นเตอร์กรุงเทพฯ", messengerLabel: "งานกรุงเทพ" },
+    { id: "pathum", name: "งานสมาธิและกิจกรรมสำหรับผู้เริ่มต้น", messengerLabel: "งานปทุมบุรี", venueName: "ศูนย์สมาธิ ปทุมบุรี" },
+  ];
+  const request = "ขอลงทะเบียนค่ะ";
+  const pending = { event_id: "center", menu_json: JSON.stringify({
+    eventIds: ["center", "pathum"], request, expiresAt: Date.now() + 60_000,
+  }) };
+  assert.deepEqual(resolveEventMenuTurn("สวัสดีค่ะ", candidates), { kind: "general" });
+  assert.deepEqual(resolveEventMenuTurn("อยากรู้ว่าสมาธิคืออะไร", candidates, pending), { kind: "general" });
+  assert.deepEqual(resolveEventMenuTurn(request, candidates), { kind: "menu", request });
+  assert.deepEqual(resolveEventMenuTurn(request, candidates, pending), { kind: "clarify", request });
+  for (const place of ["กรุงเทพ", "งานกรุงเทพครับ"]) {
+    assert.deepEqual(resolveEventMenuTurn(place, candidates, pending), { kind: "chosen", event: candidates[0], request });
+  }
+  assert.deepEqual(resolveEventMenuTurn("ปทุมบุรีค่ะ", candidates, pending), { kind: "chosen", event: candidates[1], request });
+  const question = "จัดที่ปทุมบุรีใช่ไหมคะ";
+  assert.deepEqual(resolveEventMenuTurn(question, candidates, pending), { kind: "chosen", event: candidates[1], request: question });
+  assert.deepEqual(resolveEventMenuTurn("กรุงเทพหรือปทุมบุรี", candidates, pending), { kind: "clarify", request });
+  const selected = { event_id: "pathum", menu_json: null };
+  assert.deepEqual(resolveEventMenuTurn("เดินทางยังไงคะ", candidates, selected), { kind: "continue", eventId: "pathum" });
+  assert.deepEqual(resolveEventMenuTurn("ฉันชื่อ สมชาย กรุงเทพ", candidates, selected), { kind: "continue", eventId: "pathum" });
 });
 
 test("Messenger buttons use the saved menu and ignore taps from obsolete menus", () => {

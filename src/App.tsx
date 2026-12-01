@@ -90,6 +90,7 @@ import { AdminWorkspaceFrame } from "./components/layout/AdminWorkspaceFrame";
 import { AdminLanguageContext, adminWorkspaceCopy } from "./lib/adminWorkspaceCopy";
 import { AdminWorkspaceHeader } from "./components/layout/AdminWorkspaceHeader";
 import { AdminWorkspaceSidebar } from "./components/layout/AdminWorkspaceSidebar";
+import type { SettingsSection } from "./features/settings/components/SettingsScreen";
 import { RolePreviewControl } from "./components/layout/RolePreviewControl";
 import { readRolePreview, type PreviewRole } from "./lib/rolePreview";
 import { ALL_USER_ROLES, isEventAssignedRole } from "./lib/staffRoles";
@@ -2154,6 +2155,7 @@ export default function App() {
   const [ownerPreviewAccess, setOwnerPreviewAccess] = useState(false);
   const [initialWorkspaceSession] = useState(readWorkspaceSession);
   const [activeTab, setActiveTab] = useState<AppTab>(initialWorkspaceSession.activeTab);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [customerFocusId,setCustomerFocusId]=useState("");
   const [notificationData, setNotificationData] = useState<{ eventId: string; userId?: string; summary: Record<string, unknown> | null; failed?: boolean }>();
   const [notificationRefresh, setNotificationRefresh] = useState(0);
@@ -2682,8 +2684,9 @@ export default function App() {
     { id: "public" as const, icon: Eye, label: translate(language, "nav.publicPage", "Public Page"), description: translate(language, "nav.publicPageDescription", "Poster, public copy, and privacy messaging") },
   ];
   const selectedEventWorkspaceTab = eventWorkspaceTabs.find((tab) => tab.id === eventWorkspaceView) || eventWorkspaceTabs[0];
-  const isOperationsTab = activeTab === "registrations" || activeTab === "direct_tickets" || activeTab === "reports" || activeTab === "inbox" || activeTab === "checkin";
-  const isSetupTab = ["settings","team","mail","organizer","design","logs"].includes(activeTab);
+  const isOperationsTab = activeTab === "registrations" || activeTab === "direct_tickets" || activeTab === "reports" || activeTab === "checkin";
+  const botSettingsActive = canEditSettings && activeTab === "settings" && settingsSection === "bot";
+  const isSetupTab = !botSettingsActive && ["settings","team","mail","organizer"].includes(activeTab);
   const effectiveSidebarCollapsed = sidebarCollapsed;
   const canReviewPaidSlips = role === "owner" || role === "admin";
   const canOpenNotifications = (canReviewPaidSlips || role === "operator") && !!selectedEventId;
@@ -2694,28 +2697,28 @@ export default function App() {
     ] : []),
     ...(canEditSettings ? [{ id: "event" as const, icon: CalendarRange, label: translate(language, "nav.event", "Event") }] : []),
     ...(canRunTest ? [{ id: "test" as const, icon: MessageSquare, label: translate(language, "nav.test", "Test") }] : []),
-    ...(canRunAgent ? [{ id: "agent" as const, icon: MonitorCog, label: translate(language, "nav.agent", "Agent") }] : []),
+    ...(canRunAgent || canViewLogs ? [{ id: "agent" as const, icon: MonitorCog, label: translate(language, "nav.agent", "Agent") }] : []),
     ...(canViewLogs ? [{ id: "outreach" as const, icon: Send, label: translate(language, "nav.outreach", "Outreach") }] : []),
     ...(canManageCustomers ? [{ id: "customers" as const, icon: User, label: translate(language, "nav.customers", "Customers") }] : []),
+    ...(canViewLogs ? [{ id: "logs" as const, icon: MessageSquare, label: translate(language, "nav.botChatHistory", "Bot Chat History") }] : []),
+    ...(canViewLogs ? [{ id: "inbox" as const, icon: MessageSquare, label: translate(language, "nav.inbox", "Public Inbox") }] : []),
+    ...(canEditSettings ? [{ id: "design" as const, icon: Code, label: translate(language, "nav.botContext", "Bot Context") }] : []),
     ...(canOpenNotifications ? [{ id: "notifications" as const, icon: Bell, label: language === "th" ? "การแจ้งเตือน" : "Notifications" }] : []),
   ];
   const setupTabs = [
     ...(canEditSettings ? [{ id: "organizer" as const, icon: WalletCards, label: translate(language, "nav.organizer", "Organizer") }] : []),
-    ...(canEditSettings ? [{ id: "design" as const, icon: Code, label: translate(language, "nav.context", "Context") }] : []),
     ...(canEditSettings ? [{ id: "mail" as const, icon: Send, label: translate(language, "nav.mail", "Mail") }] : []),
     ...(authUser && !logisticsOnly ? [{ id: "settings" as const, icon: SettingsIcon, label: translate(language, "nav.settings", "Settings Center") }] : []),
     ...(canManageUsers ? [{ id: "team" as const, icon: Shield, label: translate(language, "nav.team", "Team Access") }] : []),
-    ...(canViewLogs ? [{ id: "logs" as const, icon: Activity, label: translate(language, "nav.logs", "Logs") }] : []),
   ];
   const selectedSetupTab = setupTabs.find((tab) => tab.id === activeTab) || setupTabs[0] || null;
-  const agentWorkspaceTabs = [
+  const agentWorkspaceTabs = canRunAgent ? [
     { id: "console" as const, icon: MonitorCog, label: translate(language, "nav.agentChat", "Agent Chat"), description: translate(language, "nav.agentChatDescription", "Operational command chat") },
     { id: "setup" as const, icon: SettingsIcon, label: translate(language, "nav.runtimeSetup", "Runtime Setup"), description: translate(language, "nav.runtimeSetupDescription", "Runtime policy and external channel setup") },
-  ];
+  ] : [];
   const operationsTabs = [
     ...(canViewRegistrations ? [{ id: "registrations" as const, icon: Users, label: translate(language, "nav.registrations", "Registrations") }] : []),
     ...(canSellDirectTickets ? [{ id: "direct_tickets" as const, icon: QrCode, label: translate(language, "nav.directTickets", "Direct Tickets") }] : []),
-    ...(canViewLogs ? [{ id: "inbox" as const, icon: MessageSquare, label: translate(language, "nav.inbox", "Public Inbox") }] : []),
     ...(canCheckinRegistrations ? [{ id: "checkin" as const, icon: QrCode, label: translate(language, "nav.checkin", "Check-in") }] : []),
     ...(canViewLogs ? [{ id: "reports" as const, icon: BarChart3, label: translate(language, "nav.reports", "Reports") }] : []),
   ];
@@ -3215,7 +3218,7 @@ export default function App() {
     || null;
   const selectedSenderThread = selectedLogMessage
     ? [...messages]
-        .filter((message) => message.sender_id === selectedLogMessage.sender_id)
+        .filter((message) => message.sender_id === selectedLogMessage.sender_id && message.page_id === selectedLogMessage.page_id)
         .sort((left, right) => new Date(left.timestamp).getTime() - new Date(right.timestamp).getTime())
     : [];
   const selectedSenderRegistrations = selectedLogMessage
@@ -5361,6 +5364,12 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (data.code === "already_answered") {
+          setManualOverrideMessage(language === "th"
+            ? "ข้อความล่าสุดมีคำตอบแล้ว ระบบจึงไม่ส่งคำตอบซ้ำ"
+            : "The latest message already has a reply.");
+          return false;
+        }
         throw new Error((data as any)?.error || "Failed to retry bot reply");
       }
 
@@ -5688,8 +5697,9 @@ export default function App() {
     }, 180);
   };
 
-  const handleNavigateToTab = (nextTab: AppTab) => {
+  const handleNavigateToTab = (nextTab: AppTab, nextSettingsSection: SettingsSection = "general") => {
     if (nextTab === activeTab) {
+      if (nextTab === "settings") setSettingsSection(nextSettingsSection);
       if (nextTab === "agent") {
         forceScrollAdminAgentToBottom();
       }
@@ -5699,6 +5709,7 @@ export default function App() {
       nextTab,
       onProceed: () => {
         setActiveTab(nextTab);
+        if (nextTab === "settings") setSettingsSection(nextSettingsSection);
         if (nextTab === "agent") {
           forceScrollAdminAgentToBottom();
         }
@@ -9492,14 +9503,16 @@ export default function App() {
 
   const logInspectorPanel = !selectedLogMessage ? (
     <div className="flex h-full items-center justify-center px-8 py-12 text-center text-sm text-slate-400">
-      Select a log row to inspect the full message and sender history.
+      {language === "th" ? "เลือกข้อความเพื่อดูประวัติแชตของผู้ส่ง" : "Select a message to see the sender’s chat history."}
     </div>
   ) : (
     <div className="log-inspector-surface chat-selectable flex h-full min-h-[34rem] flex-col">
       <div className="border-b border-slate-100 bg-white px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">Sender History</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">
+              {language === "th" ? "ประวัติแชตของผู้ส่ง" : "Sender Chat History"}
+            </p>
             <StatusLine
               className="mt-1"
               items={[
@@ -9517,7 +9530,8 @@ export default function App() {
             )}
             <p className="mt-0.5 break-all font-mono text-xs text-blue-600">{selectedLogMessage.sender_id}</p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              {selectedSenderThread.length} message{selectedSenderThread.length === 1 ? "" : "s"} in the current event log
+              {language === "th" ? `${selectedSenderThread.length} ข้อความที่โหลดแล้วสำหรับอีเวนต์นี้`
+                : `${selectedSenderThread.length} loaded message${selectedSenderThread.length === 1 ? "" : "s"} for this event`}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -9902,6 +9916,8 @@ export default function App() {
             scheduleOperationsMenuClose={scheduleOperationsMenuClose}
             scheduleAgentWorkspaceMenuClose={scheduleAgentWorkspaceMenuClose}
             onNavigateToTab={handleNavigateToTab}
+            onOpenBotSettings={canEditSettings ? () => handleNavigateToTab("settings", "bot") : undefined}
+            botSettingsActive={botSettingsActive}
             onOpenEventWorkspaceView={handleOpenEventWorkspaceView}
             onForceScrollAdminAgentToBottom={forceScrollAdminAgentToBottom}
           />
@@ -9924,7 +9940,7 @@ export default function App() {
             <EventWorkspaceScreen
               apiFetch={apiFetch}
               eventWorkspaceView={eventWorkspaceView}
-              channelAssignments={canEditSettings&&selectedEvent?<EventChannelAssignments key={selectedEvent.id} eventId={selectedEvent.id} channels={channels} eventNames={eventNameById} language={language} busy={eventLoading} locked={selectedEventChannelWritesLocked} onAssign={handleAssignChannelToSelectedEvent} onUnassign={handleUnassignChannelFromSelectedEvent} onSettings={()=>handleNavigateToTab("settings")}/>:null}
+              channelAssignments={canEditSettings&&selectedEvent?<EventChannelAssignments key={selectedEvent.id} eventId={selectedEvent.id} channels={channels} eventNames={eventNameById} language={language} busy={eventLoading} locked={selectedEventChannelWritesLocked} onAssign={handleAssignChannelToSelectedEvent} onUnassign={handleUnassignChannelFromSelectedEvent} onSettings={()=>handleNavigateToTab("settings", "bot")}/>:null}
               selectedEvent={selectedEvent}
               getEventStatusTone={getEventStatusTone}
               getEventStatusLabel={localizedEventStatusLabel}
@@ -10629,6 +10645,8 @@ export default function App() {
 
           {activeTab === "settings" && (
             <SettingsScreen
+              section={botSettingsActive || settingsSection !== "bot" ? settingsSection : "general"}
+              onSectionChange={setSettingsSection}
               language={language}
               onLanguageChange={setLanguage}
               authUser={authUser}

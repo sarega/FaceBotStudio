@@ -106,6 +106,8 @@ type AdminWorkspaceSidebarProps = {
   scheduleOperationsMenuClose: () => void;
   scheduleAgentWorkspaceMenuClose: () => void;
   onNavigateToTab: (tab: AppTab) => boolean;
+  onOpenBotSettings?: () => boolean;
+  botSettingsActive: boolean;
   onOpenEventWorkspaceView: (view: EventWorkspaceView) => boolean;
   onForceScrollAdminAgentToBottom: () => void;
 };
@@ -298,6 +300,8 @@ export function AdminWorkspaceSidebar({
   scheduleOperationsMenuClose,
   scheduleAgentWorkspaceMenuClose,
   onNavigateToTab,
+  onOpenBotSettings,
+  botSettingsActive,
   onOpenEventWorkspaceView,
   onForceScrollAdminAgentToBottom,
 }: AdminWorkspaceSidebarProps) {
@@ -471,7 +475,7 @@ export function AdminWorkspaceSidebar({
 
           {primaryTabs.filter(t=>t.id==="customers" || t.id==="logistics" || t.id==="settings").map(tab=><SidebarActionButton key={tab.id} collapsed={collapsed} active={activeTab===tab.id} icon={tab.icon} label={tab.label} onClick={()=>handleNavigate(tab.id)}/>)}
           {!collapsed && primaryTabs.some(t=>t.id==="event"||t.id==="agent"||t.id==="outreach") && <p className="mt-2 px-2 pt-2 pb-0.5 border-t border-slate-200 text-[10px] font-semibold text-slate-500">{label("nav.toolsAndSetup","Tools & setup")}</p>}
-          {[...primaryTabs].filter(t=>!["customers","logistics","settings","test","notifications","outreach"].includes(t.id)).sort((a,b)=>(a.id==="agent"?0:1)-(b.id==="agent"?0:1)).map((tab) => {
+          {[...primaryTabs].filter(t=>!["customers","logs","inbox","design","logistics","settings","test","notifications","outreach"].includes(t.id)).sort((a,b)=>(a.id==="agent"?0:1)-(b.id==="agent"?0:1)).map((tab) => {
             if (tab.id === "event") {
               return (
                 <div
@@ -531,10 +535,15 @@ export function AdminWorkspaceSidebar({
                 >
                   <SidebarActionButton
                     collapsed={collapsed}
-                    active={activeTab === "agent" || activeTab === "test" || agentWorkspaceMenuOpen}
-                    icon={selectedAgentWorkspaceTab.icon}
+                    active={activeTab === "agent" || activeTab === "test" || activeTab === "logs" || activeTab === "inbox" || activeTab === "design" || botSettingsActive || agentWorkspaceMenuOpen}
+                    icon={selectedAgentWorkspaceTab?.icon ?? tab.icon}
                     label={label("nav.agent", "Agent")}
-                    subtitle={activeTab==="test"?label("nav.botSimulator","Bot Simulator"):selectedAgentWorkspaceTab?.label || label("nav.agentChat", "Agent Chat")}
+                    subtitle={activeTab === "test" ? label("nav.botSimulator", "Bot Simulator")
+                      : activeTab === "logs" ? label("nav.botChatHistory", "Bot Chat History")
+                      : activeTab === "inbox" ? label("nav.inbox", "Public Inbox")
+                      : activeTab === "design" ? label("nav.botContext", "Bot Context")
+                      : botSettingsActive ? label("settings.bot", "Bot & Channels")
+                      : selectedAgentWorkspaceTab?.label || label("nav.botChatHistory", "Bot Chat History")}
                     indicator={agentSettingsDirty}
                     trailing={
                       <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${agentWorkspaceMenuOpen ? "rotate-180" : ""}`} />
@@ -553,6 +562,19 @@ export function AdminWorkspaceSidebar({
                       />
                     ))}
                     {primaryTabs.filter(t=>t.id==="test").map(t=><SidebarMenuItem key={t.id} active={activeTab==="test"} icon={t.icon} label={label("nav.botSimulator","Bot Simulator")} onClick={()=>handleNavigate("test")}/>)}
+                    {primaryTabs.filter(t => t.id === "logs" || t.id === "inbox" || t.id === "design").map(t => (
+                      <SidebarMenuItem key={t.id} active={activeTab === t.id} icon={t.icon} label={t.label} onClick={() => handleNavigate(t.id)} />
+                    ))}
+                    {onOpenBotSettings && <SidebarMenuItem
+                      active={botSettingsActive}
+                      icon={Bot}
+                      label={label("settings.bot", "Bot & Channels")}
+                      onClick={() => {
+                        if (!onOpenBotSettings()) return;
+                        setAgentWorkspaceMenuOpen(false);
+                        onCloseMobileSidebar();
+                      }}
+                    />}
                   </SidebarMenuPanel>
                 </div>
               );

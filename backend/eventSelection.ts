@@ -4,6 +4,7 @@ export type EventSelectionCandidate = {
   id: string;
   name: string;
   messengerLabel?: string;
+  venueName?: string;
 };
 
 const CHANGE_EVENT_COMMANDS = new Set([
@@ -18,7 +19,56 @@ const CHANGE_EVENT_COMMANDS = new Set([
 ]);
 
 function normalize(value: unknown) {
-  return String(value || "").normalize("NFKC").trim().toLocaleLowerCase();
+  return normalizeMessengerEventLabel(String(value || "").normalize("NFKC")).toLocaleLowerCase();
+}
+
+const eventWords = new Intl.Segmenter("th", { granularity: "word" });
+const genericWords = new Set([
+  "งาน", "อีเวนต์", "กิจกรรม", "โครงการ", "สมาธิ", "สหจะ", "โยคะ", "สัมมนา", "อบรม", "ฟรี", "เรียน",
+  "ผู้เริ่มต้น", "เบื้องต้น", "ลงทะเบียน", "ต้องการ", "สนใจ", "จังหวัด", "อำเภอ", "โรงแรม", "รีสอร์ท",
+  "สถานที่", "ห้องประชุม", "ศูนย์", "ศูนย์การค้า", "สวัสดี", "ขอบคุณ", "ที่ไหน", "อย่างไร", "เท่าไหร่", "บุรี",
+  "ที่", "และ", "สำหรับ", "ผู้", "เริ่ม", "ต้น", "จาก", "แบบ", "ของ", "แห่ง", "ประเทศไทย",
+  "event", "events", "the", "for", "and", "free", "hotel", "resort", "meditation", "sahaja", "yoga",
+  "workshop", "seminar", "conference", "beginner", "beginners", "register", "registration", "information", "details",
+  "paid", "price", "prices", "payment", "ticket", "tickets", "book", "booking",
+]);
+
+function selectionWords(value: string) {
+  return Array.from(eventWords.segment(value), part => part.isWordLike ? part.segment.replace(/ฯ$/u, "") : "")
+    .filter(word => (word.match(/\p{L}/gu)?.length ?? 0) >= 3 &&
+      /^\p{L}[\p{L}\p{M}]+$/u.test(word) && !genericWords.has(word));
+}
+
+function withoutPoliteness(text: string) {
+  return normalize(text).replace(/\s*(?:นะครับ|นะคะ|ค่ะ|ครับ|คะ)[.!?]?$/u, "").trim();
+}
+
+function namedEventMatches(text: string, candidates: EventSelectionCandidate[]) {
+  const normalized = withoutPoliteness(text);
+  const exact = candidates.filter(event =>
+    normalize(event.name) === normalized || (event.messengerLabel && normalize(event.messengerLabel) === normalized));
+  if (exact.length || !normalized) return exact;
+  const words = new Set(selectionWords(normalized));
+  return candidates.filter(event =>
+    [event.messengerLabel, event.name, event.venueName].some(value => {
+      const name = normalize(value);
+      return (name.length >= 4 && normalized.includes(name) && /[\u0e00-\u0e7f]/u.test(name))
+        || selectionWords(name).some(word => words.has(word) ||
+          (word.length >= 4 && /[\u0e00-\u0e7f]/u.test(word) && normalized.includes(word)));
+    }));
+}
+
+function asksAboutEvent(text: string) {
+  return /ลงทะเบียน|จอง(?:ที่|ตั๋ว|บัตร)|สมัคร|(?:ขอ|ถาม|สอบถาม|ดู)รายละเอียด|(?:วัน|เวลา|สถานที่)จัด|จัดที่|ที่ไหน|วันไหน|กี่โมง|เมื่อไหร่|เมื่อไร|เดินทาง|แผนที่|กี่คน|ราคา|ค่า(?:เข้า|สมัคร|ใช้จ่าย|ลงทะเบียน)|ตั๋ว|ซื้อบัตร|ที่นั่ง|ชำระ|จ่ายเงิน|เข้างาน|งานไหน|งานอะไร|มีงาน|เข้าร่วม|อยากไป|สนใจงาน|\b(?:register|registration|book|booking|tickets?|admission|prices?|cost|fees?|venue|schedule|map|directions|parking|where|when|which event|what events?|what time|seats?|pay|payment|attend|join)\b/i.test(text);
+}
+
+function isStandaloneEventReference(text: string, event: EventSelectionCandidate) {
+  const reference = withoutPoliteness(text);
+  const short = reference.replace(/^(?:เลือก|งาน|ที่)\s*/u, "");
+  return [event.messengerLabel, event.name, event.venueName].some(value => {
+    const name = normalize(value);
+    return name === reference || selectionWords(name).includes(short);
+  });
 }
 
 export function isChangeEventCommand(text: string) {
@@ -29,15 +79,16 @@ export function matchEventSelection(text: string, candidates: EventSelectionCand
   const normalized = normalize(text);
   const number = readEventSelectionNumber(text);
   if (number !== undefined) return candidates[number - 1];
-  const matches = candidates.filter(event =>
-    normalize(event.name) === normalized || (event.messengerLabel && normalize(event.messengerLabel) === normalized));
+  const matches = namedEventMatches(normalized, candidates);
   return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function readEventSelectionNumber(text: string) {
   const normalized = normalize(text).replace(/[๐-๙]/g, digit => String(digit.charCodeAt(0) - 0x0E50));
-  const match = /^(?:(?:เลือก\s*)?(?:event|งาน|อีเวนต์|ข้อ|หมายเลข|เบอร์|option)\s*(?:ที่\s*)?)?#?\s*(\d+)\s*(?:ค่ะ|คะ|ครับ|จ้า)?[.)!]?$/u.exec(normalized);
-  return match ? Number(match[1]) : undefined;
+  const match = /^(?:(?:ขอ)?(?:เลือก|เอา)\s*)?(?:(?:event|งาน|อีเวนต์|ข้อ|อัน|หมายเลข|เบอร์|option)\s*(?:ที่\s*)?)?#?\s*(\d+|หนึ่ง|สอง|สาม|สี่|ห้า)\s*(?:ค่ะ|คะ|ครับ|จ้า)?[.)!]?$/u.exec(normalized);
+  if (!match) return;
+  const thaiNumbers = ["หนึ่ง", "สอง", "สาม", "สี่", "ห้า"];
+  return /^\d+$/.test(match[1]) ? Number(match[1]) : thaiNumbers.indexOf(match[1]) + 1;
 }
 
 export type PendingEventMenu = {
@@ -99,19 +150,34 @@ export function resolveEventMenuTurn(
   const selected = stored && !stored.menu_json && candidates.find(event => event.id === stored.event_id);
   const change = text === CHANGE_EVENT_QUICK_REPLY || isChangeEventCommand(text);
   if (button && button[1] !== menu?.token) {
-    return selected ? { kind: "ignore" } as const : { kind: "menu", request: menu?.request ?? "" } as const;
+    if (selected) return { kind: "ignore" } as const;
+    return menu ? { kind: "clarify", request: menu.request } as const : { kind: "menu", request: "" } as const;
   }
   if (candidates.length === 1 && !stored?.menu_json && !change) {
     return { kind: "continue", eventId: candidates[0].id } as const;
   }
-  const chosenId = number !== undefined ? menu?.eventIds[number - 1] : undefined;
-  const chosen = !change && (number === undefined
-    ? matchEventSelection(text, candidates)
-    : candidates.find(event => event.id === chosenId));
-  if (chosen) return { kind: "chosen", event: chosen, request: menu?.request ?? "" } as const;
-  if (selected && !change) return { kind: "continue", eventId: selected.id } as const;
-  const request = change ? "" : menu?.request || (number === undefined ? text.slice(0, 8000) : "");
-  return { kind: "menu", request } as const;
+  if (change) return { kind: "menu", request: "" } as const;
+  const asks = number === undefined && asksAboutEvent(text);
+  const matches = number === undefined ? namedEventMatches(text, candidates)
+    : candidates.filter(event => event.id === menu?.eventIds[number - 1]);
+  if (matches.length === 1) {
+    if (selected?.id === matches[0].id) return { kind: "continue", eventId: selected.id } as const;
+    if (selected && !asks && number === undefined && !isStandaloneEventReference(text, matches[0])) {
+      return { kind: "continue", eventId: selected.id } as const;
+    }
+    return { kind: "chosen", event: matches[0], request: asks ? text.slice(0, 8000) : menu?.request ?? "" } as const;
+  }
+  const needsEvent = asks || matches.length > 1 || number !== undefined;
+  if (selected && matches.length === 0 && !(needsEvent && number === undefined && /(?:งานไหน|งานอะไร|มีงาน|which event|what events?)/i.test(text))) {
+    return { kind: "continue", eventId: selected.id } as const;
+  }
+  if (!needsEvent) return { kind: "general" } as const;
+  const request = asks ? text.slice(0, 8000) : menu?.request ?? "";
+  if (menu && number !== undefined && menu.eventIds[number - 1] &&
+      !candidates.some(event => event.id === menu.eventIds[number - 1])) {
+    return { kind: "menu", request } as const;
+  }
+  return menu ? { kind: "clarify", request } as const : { kind: "menu", request } as const;
 }
 
 export type SelectionLanguage = "th" | "en" | "ja" | "zh" | "ko" | "es" | "fr" | "mixed";
@@ -144,6 +210,22 @@ export function buildEventSelectionPrompt(candidates: EventSelectionCandidate[],
   const choices = candidates.map((event, index) => `${index + 1}. ${event.messengerLabel || event.name}`).join("\n");
   const copy = SELECTION_COPY[detectSelectionLanguage(customerMessage)];
   return [copy[0], "", choices, "", copy[1]].join("\n");
+}
+
+export function buildEventSelectionHint(customerMessage: string) {
+  const language = detectSelectionLanguage(customerMessage);
+  if (language === "th" || language === "mixed") {
+    return "หมายถึงงานไหนคะ พิมพ์ชื่อสั้น ๆ หรือหมายเลขจากรายการด้านบนได้เลยค่ะ";
+  }
+  return SELECTION_COPY[language][1];
+}
+
+export function buildGeneralMessengerReply(customerMessage: string) {
+  const thai = ["th", "mixed"].includes(detectSelectionLanguage(customerMessage));
+  if (/^(?:ขอบคุณ(?:มาก)?(?:ค่ะ|ครับ)?|thanks|thank you)[.!\s]*$/iu.test(normalize(customerMessage))) {
+    return thai ? "ยินดีค่ะ" : "You’re welcome!";
+  }
+  return thai ? "สวัสดีค่ะ มีอะไรให้ช่วยไหมคะ" : "Hi! How can I help?";
 }
 
 export function buildEventSelectedMessage(eventName: string, customerMessage = "") {
