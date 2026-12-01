@@ -78,6 +78,11 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
       const fetch = globalThis.fetch;
       const { appendFileSync } = require("node:fs");
       globalThis.fetch = (input, options) => {
+        const url = new URL(String(input));
+        if (url.hostname === "graph.facebook.com" && url.pathname.endsWith("/me/messages")
+            && url.searchParams.get("access_token") === "fixture-page-token") {
+          return Promise.resolve(Response.json({ message_id: "fixture-facebook-message" }));
+        }
         if (String(input) === "https://api.resend.com/emails") {
           appendFileSync(${JSON.stringify(sentEmail)}, options.body + "\\n");
           return Promise.resolve(Response.json({ id: "fixture-email" }));
@@ -87,6 +92,11 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
           return Promise.reject(new Error("Unexpected network request from the isolated payment fixture"));
         }
         const request = JSON.parse(options.body);
+        if (request.messages?.at(-1)?.content === "ขอลงทะเบียนสมาธิฟรีค่ะ") {
+          return Promise.resolve(Response.json({
+            choices: [{ message: { content: "ลงทะเบียนได้ค่ะ ขอชื่อ-นามสกุล เบอร์โทรศัพท์ และอีเมล (ถ้ามี) ค่ะ" } }],
+          }));
+        }
         if (request.messages?.[0]?.content?.startsWith?.("Translate public event content")) {
           const source = JSON.parse(request.messages[1].content);
           return Promise.resolve(Response.json({
@@ -856,10 +866,14 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
         method: "POST", body: raw, headers: { "Content-Type": "application/json", "x-hub-signature-256": `sha256=${signature}` },
       });
     };
-    const waitForReply = async (fragment: string, sender = "fixture-sender") => {
+    const waitForReply = async (fragment: string, sender = "fixture-sender", exact = false) => {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         const rows = await db.listNotificationDeliveries({ related_type: "facebook_outbound", limit: 30 });
-        const reply = rows.find((row) => row.recipient === sender && String(JSON.parse(row.payload_json).text).includes(fragment));
+        const reply = rows.find((row) => {
+          if (row.recipient !== sender) return false;
+          const text = String(JSON.parse(row.payload_json).text);
+          return exact ? text === fragment : text.includes(fragment);
+        });
         if (reply) return String(JSON.parse(reply.payload_json).text);
         await delay(75);
       }
@@ -886,6 +900,63 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
       await delay(75);
     }
     assert.equal((await db.listOwnedPaidBookings(ownerAccount!.account.id, 10, 0)).length, 7);
+    const pageChannel = await db.getChannelAccount("facebook", "fixture-page");
+    assert.ok(pageChannel);
+    const alternate = await db.createEvent({ name: "งานสมาธิ ปทุมบุรี", organizer_id: "org_default" });
+    await db.updateEvent(alternate.id, { status: "active" });
+    await db.upsertSettings({ event_messenger_label: "งานกรุงเทพ" }, event.id);
+    await db.assignChannelAccount(pageChannel.id, alternate.id);
+    const routingSender = "event-routing-fixture";
+    assert.equal((await webhook("สวัสดีค่ะ", "routing-greeting", routingSender)).status, 200);
+    await waitForReply("มีอะไรให้ช่วยไหมคะ", routingSender);
+    assert.equal(await db.getChannelSenderEventSelection(pageChannel.id, routingSender), undefined);
+    assert.equal((await webhook("paid prices", "routing-price", routingSender)).status, 200);
+    await waitForReply("Please choose", routingSender);
+    const pendingMenu = await db.getChannelSenderEventSelection(pageChannel.id, routingSender);
+    assert.ok(pendingMenu?.menu_json);
+    assert.equal((await webhook("paid prices", "routing-price-repeat", routingSender)).status, 200);
+    await waitForReply("Reply with the number or event name.", routingSender, true);
+    assert.deepEqual(await db.getChannelSenderEventSelection(pageChannel.id, routingSender), pendingMenu);
+    assert.equal((await webhook("กรุงเทพค่ะ", "routing-keyword", routingSender)).status, 200);
+    await waitForReply("Price per attendee", routingSender);
+    assert.deepEqual(await db.getChannelSenderEventSelection(pageChannel.id, routingSender), { event_id: event.id, menu_json: null });
+
+    const freeSender = "free-registration-fixture";
+    assert.equal((await webhook("ขอลงทะเบียนสมาธิฟรีค่ะ", "free-interest", freeSender)).status, 200);
+    await waitForReply("กรุณาเลือกงาน", freeSender);
+    assert.equal((await webhook("ปทุมบุรีค่ะ", "free-event", freeSender)).status, 200);
+    await waitForReply("ขอชื่อ-นามสกุล เบอร์โทรศัพท์", freeSender);
+    assert.equal((await webhook("มานะ ตัวอย่าง (นักเรียน)080-000-0111\nattendee@example.test", "free-details", freeSender)).status, 200);
+    const confirmation = await waitForReply("ลงทะเบียนสำเร็จค่ะ", freeSender);
+    const registrations = await db.listRegistrationsBySenderIds([freeSender], alternate.id);
+    assert.equal(registrations.length, 1);
+    assert.equal(registrations[0].first_name, "มานะ");
+    assert.equal(registrations[0].last_name, "ตัวอย่าง");
+    assert.equal(registrations[0].phone, "0800000111");
+    assert.match(confirmation, new RegExp(registrations[0].id));
+    assert.equal((await db.listRegistrationsBySenderIds([freeSender], event.id)).length, 0);
+    const retry = await fetch(`${origin}/api/messages/manual-retry-bot`, {
+      method: "POST",
+      headers: ownerHeaders,
+      body: JSON.stringify({ event_id: alternate.id, page_id: "fixture-page", sender_id: freeSender, platform: "facebook" }),
+    });
+    assert.equal(retry.status, 409, await retry.clone().text());
+    assert.equal((await retry.json()).code, "already_answered");
+    assert.equal((await db.listRegistrationsBySenderIds([freeSender], alternate.id)).length, 1);
+    const freeThread = await db.getConversationRowsForSender(freeSender, 10, alternate.id, "fixture-page");
+    assert.ok(freeThread.some((row) => row.text === `[ticket-image-png] ${registrations[0].id}`));
+
+    const unansweredSender = "unanswered-registration-fixture";
+    await db.saveMessage(unansweredSender, "ขอลงทะเบียนสมาธิฟรีค่ะ", "incoming", alternate.id, "fixture-page");
+    await db.saveMessage(unansweredSender, "ขออภัย ระบบตอบกลับอัตโนมัติขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้งภายหลัง", "outgoing", alternate.id, "fixture-page");
+    const recovery = await fetch(`${origin}/api/messages/manual-retry-bot`, {
+      method: "POST",
+      headers: ownerHeaders,
+      body: JSON.stringify({ event_id: alternate.id, page_id: "fixture-page", sender_id: unansweredSender, platform: "facebook" }),
+    });
+    assert.equal(recovery.status, 200, await recovery.clone().text());
+    assert.equal((await recovery.json()).replay_source, "latest-incoming");
+    await db.unassignChannelAccount(pageChannel.id, alternate.id);
     const response = await fetch(`${eventPrefix}/summary`, { headers: staffHeaders });
     assert.equal(response.status, 200);
     const { summary } = await response.json();

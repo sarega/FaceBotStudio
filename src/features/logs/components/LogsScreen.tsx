@@ -1,4 +1,4 @@
-import { useAdminCopy } from "../../../lib/adminWorkspaceCopy";
+import { useAdminCopy, useAdminLanguage } from "../../../lib/adminWorkspaceCopy";
 import type { ReactNode } from "react";
 import {
   Download,
@@ -89,13 +89,14 @@ export function LogsScreen({
   logInspectorPanel,
 }: LogsScreenProps) {
   const ui = useAdminCopy();
+  const language = useAdminLanguage();
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="border-b border-slate-100 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold">{ui("Live Webhook Logs")}</h2>
+              <h2 className="text-lg font-semibold">{language === "th" ? "ประวัติแชตบอตและบันทึกระบบ" : "Bot Chat History & Logs"}</h2>
               {selectedEvent && (
                 <StatusBadge tone={getEventStatusTone(selectedEvent.effective_status)}>
                   {getEventStatusLabel(selectedEvent.effective_status)}
@@ -157,7 +158,7 @@ export function LogsScreen({
             {selectedEvent?.registration_availability && selectedEvent.registration_availability !== "open" && (
               <span>{ui("Registration")} {getRegistrationAvailabilityLabel(selectedEvent.registration_availability)}</span>
             )}
-            <span>{ui("full message opens on the right")}</span>
+            <span>{language === "th" ? "เลือกข้อความเพื่อดูทั้งแชตของผู้ส่ง" : "Select a message to see the sender’s chat history."}</span>
           </div>
         </div>
       </div>
@@ -219,20 +220,7 @@ export function LogsScreen({
                   )}
                 </button>
                 {selected && (
-                  <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-                    <p className="text-[11px] text-slate-600">
-                      {ui(directionMeta.label)} {ui("via")} {message.platform || ui("Unknown")} · {new Date(message.timestamp).toLocaleString()}
-                    </p>
-                    <p className="chat-selectable mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
-                      {lineTrace
-                        ? lineTrace.detail || formatTraceStatusLabel(lineTrace.status)
-                        : auditMarker
-                        ? auditMarker.marker === "manual-reply"
-                          ? auditMarker.detail
-                          : auditMarker.summary
-                        : message.text}
-                    </p>
-                  </div>
+                  <div className="mt-2 overflow-hidden rounded-xl border border-slate-200">{logInspectorPanel}</div>
                 )}
               </div>
             );

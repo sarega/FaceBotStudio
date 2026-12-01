@@ -56,7 +56,11 @@ type ChannelTokenStatusMeta = {
   icon: ReactNode;
 };
 
+export type SettingsSection = "general" | "bot" | "system" | "ai";
+
 type SettingsScreenProps = {
+  section: SettingsSection;
+  onSectionChange: (section: SettingsSection) => void;
   language: AppLanguage;
   onLanguageChange: (language: AppLanguage) => void;
   authUser: AuthUser | null;
@@ -126,6 +130,8 @@ type SettingsScreenProps = {
 };
 
 export function SettingsScreen({
+  section,
+  onSectionChange: setSection,
   language,
   onLanguageChange,
   authUser,
@@ -194,7 +200,6 @@ export function SettingsScreen({
   onSaveWebhookSettings,
 }: SettingsScreenProps) {
   const ui = useAdminCopy();
-  const [section, setSection] = useState<"general" | "bot" | "system" | "ai">("general");
   const [timezoneDraft, setTimezoneDraft] = useState(userTimezone);
   const [preferencesSaving, setPreferencesSaving] = useState(false);
   const [preferencesMessage, setPreferencesMessage] = useState("");
