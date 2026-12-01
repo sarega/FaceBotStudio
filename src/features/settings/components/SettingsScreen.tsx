@@ -1,5 +1,7 @@
+import { useAdminCopy } from "../../../lib/adminWorkspaceCopy";
 import { AIManagement } from "./AIManagement";
 import { StaffProfileCard } from "./StaffProfileCard";
+import { MessengerEventLabels } from "./MessengerEventLabels";
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import {
@@ -89,6 +91,7 @@ type SettingsScreenProps = {
   workspaceOtherEventChannels: ChannelAccountRecord[];
   setupSelectedChannelId: string;
   eventNameById: Map<string, string>;
+  messengerPages: ChannelAccountRecord[];
   onFocusSetupChannel: (channel: ChannelAccountRecord) => void;
   onOpenChannelConfigDialog: (channel?: ChannelAccountRecord) => void;
   onAssignChannelToSelectedEvent: (channel: ChannelAccountRecord) => unknown;
@@ -157,6 +160,7 @@ export function SettingsScreen({
   workspaceOtherEventChannels,
   setupSelectedChannelId,
   eventNameById,
+  messengerPages,
   onFocusSetupChannel,
   onOpenChannelConfigDialog,
   onAssignChannelToSelectedEvent,
@@ -189,37 +193,21 @@ export function SettingsScreen({
   webhookSettingsDirty,
   onSaveWebhookSettings,
 }: SettingsScreenProps) {
+  const ui = useAdminCopy();
   const [section, setSection] = useState<"general" | "bot" | "system" | "ai">("general");
-  const [preferences, setPreferences] = useState({ language, timezone: userTimezone });
+  const [timezoneDraft, setTimezoneDraft] = useState(userTimezone);
   const [preferencesSaving, setPreferencesSaving] = useState(false);
   const [preferencesMessage, setPreferencesMessage] = useState("");
   const label = (key: string, fallback: string) => translate(language, key, fallback);
   const isAdmin = authUser?.role === "admin";
-  useEffect(() => {
-    setPreferences((current) => ({ ...current, language }));
-  }, [language]);
-  useEffect(() => {
-    if (!authUser) return;
-    void apiFetch("/api/auth/preferences").then(async (response) => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Failed to load preferences");
-      setPreferences({
-        language: data.language === "en" ? "en" : "th",
-        timezone: String(data.timezone || "Asia/Bangkok"),
-      });
-      onLanguageChange(data.language === "en" ? "en" : "th");
-    }).catch((error) => setPreferencesMessage(error instanceof Error ? error.message : "Failed to load preferences"));
-  }, [authUser?.id]);
-  useEffect(() => {
-    document.documentElement.lang = preferences.language;
-  }, [preferences.language]);
+  useEffect(() => { setTimezoneDraft(userTimezone); }, [userTimezone]);
   const savePreferences = async () => {
     setPreferencesSaving(true); setPreferencesMessage("");
     try {
       const response = await apiFetch("/api/auth/preferences", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(preferences),
+        body: JSON.stringify({ language, timezone: timezoneDraft }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Failed to save preferences");
@@ -255,7 +243,7 @@ export function SettingsScreen({
       <div className="surface-panel rounded-2xl p-2">
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <button type="button" onClick={() => setSection("general")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "general" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.profile", "My profile")}</button>
-          {canManageAI&&<button type="button" onClick={()=>setSection("ai")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section==="ai"?"bg-blue-600 text-white":"text-slate-600 hover:bg-slate-100"}`}>AI Management</button>}
+          {canManageAI&&<button type="button" onClick={()=>setSection("ai")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section==="ai"?"bg-blue-600 text-white":"text-slate-600 hover:bg-slate-100"}`}>{ui("AI Management")}</button>}
           {canEditSettings && <button type="button" onClick={() => setSection("bot")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "bot" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.bot", "Bot & Channels")}</button>}
           {(!isAdmin || section === "system") && <button type="button" onClick={() => setSection("system")} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section === "system" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{label("settings.system", "Version & Updates")}</button>}
           {!isAdmin && canManageUsers && <button type="button" onClick={onOpenTeamAccess} className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">{label("settings.access", "Admin & Access")}</button>}
@@ -273,8 +261,8 @@ export function SettingsScreen({
               <ActionButton onClick={() => void savePreferences()} disabled={preferencesSaving} tone="blue" active className="text-sm">{preferencesSaving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{label("settings.save", "Save")}</ActionButton>
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.language", "Language")}<select value={preferences.language} onChange={(event) => { const nextLanguage = event.target.value === "en" ? "en" : "th"; setPreferences({ ...preferences, language: nextLanguage }); onLanguageChange(nextLanguage); }} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal"><option value="th">ไทย</option><option value="en">English</option></select></label>
-              <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.timezone", "Time zone")}<input list="settings-timezones" value={preferences.timezone} onChange={(event) => setPreferences({ ...preferences, timezone: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal" /><datalist id="settings-timezones"><option value="Asia/Bangkok" /><option value="Asia/Singapore" /><option value="Asia/Tokyo" /><option value="Europe/London" /><option value="America/New_York" /></datalist></label>
+              <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.language", "Language")}<select value={language} onChange={event => onLanguageChange(event.target.value === "en" ? "en" : "th")} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal"><option value="th">ไทย</option><option value="en">English</option></select></label>
+              <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500">{label("settings.timezone", "Time zone")}<input list="settings-timezones" value={timezoneDraft} onChange={event => setTimezoneDraft(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal" /><datalist id="settings-timezones"><option value="Asia/Bangkok" /><option value="Asia/Singapore" /><option value="Asia/Tokyo" /><option value="Europe/London" /><option value="America/New_York" /></datalist></label>
               <label className="text-xs font-bold uppercase tracking-[.12em] text-slate-500 sm:col-span-2">{label("settings.appearance", "Appearance")}<select value={themeMode} onChange={(event) => onThemeModeChange(event.target.value as "light" | "dark" | "system")} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case tracking-normal"><option value="system">{label("settings.systemSetting", "Use system setting")}</option><option value="light">{label("user.light", "Light")}</option><option value="dark">{label("user.dark", "Dark")}</option></select></label>
               <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-700 sm:col-span-2">
                 <input type="checkbox" checked={showHelpBubble} onChange={event => onShowHelpBubbleChange(event.target.checked)}
@@ -282,13 +270,13 @@ export function SettingsScreen({
                 {label("settings.showHelpBubble", "Show Help bubble in this browser")}
               </label>
             </div>
-            {preferencesMessage && <p className={`mt-4 text-sm ${/failed|valid/i.test(preferencesMessage) ? "text-rose-600" : "text-emerald-600"}`}>{preferencesMessage}</p>}
+            {preferencesMessage && <p className={`mt-4 text-sm ${/failed|valid/i.test(preferencesMessage) ? "text-rose-600" : "text-emerald-600"}`}>{ui(preferencesMessage)}</p>}
           </div>
 
           {!isAdmin && (
             <div className="surface-panel rounded-2xl p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="flex items-center gap-2 text-lg font-semibold"><ShieldCheck className="h-5 w-5 text-emerald-600" />{label("settings.permissions", "Access & permissions")}</h2><p className="mt-1 text-sm text-slate-500">{label("settings.effectiveAccess", "Effective access for the current {role} account.").replace("{role}", authUser?.role || "user")}</p></div>{canManageUsers && <ActionButton onClick={onOpenTeamAccess} tone="neutral" className="text-sm">{label("settings.manageTeam", "Manage team")}</ActionButton>}</div>
-              <ul className="mt-4 space-y-2">{roleAccess.map((item) => <li key={item} className="flex items-center gap-2 text-sm text-slate-700"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />{item}</li>)}</ul>
+              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="flex items-center gap-2 text-lg font-semibold"><ShieldCheck className="h-5 w-5 text-emerald-600" />{label("settings.permissions", "Access & permissions")}</h2><p className="mt-1 text-sm text-slate-500">{label("settings.effectiveAccess", "Effective access for the current {role} account.").replace("{role}", ui(authUser?.role || "user"))}</p></div>{canManageUsers && <ActionButton onClick={onOpenTeamAccess} tone="neutral" className="text-sm">{label("settings.manageTeam", "Manage team")}</ActionButton>}</div>
+              <ul className="mt-4 space-y-2">{roleAccess.map((item) => <li key={item} className="flex items-center gap-2 text-sm text-slate-700"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />{ui(item)}</li>)}</ul>
             </div>
           )}
         </div>
@@ -297,10 +285,10 @@ export function SettingsScreen({
       {section === "system" && (
         <div className="space-y-5">
           <div className="surface-panel rounded-2xl p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="flex items-center gap-2 text-lg font-semibold"><History className="h-5 w-5 text-blue-600" />System version & feature log</h2><p className="mt-1 text-sm text-slate-500">Central history of deployed features and changes.</p></div><div className="flex gap-2"><StatusBadge tone="blue">v{authUser?.system_version || "—"}</StatusBadge><StatusBadge tone="neutral">{authUser?.system_revision === "local" ? "Local build" : String(authUser?.system_revision || "—").slice(0, 8)}</StatusBadge></div></div>
+            <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="flex items-center gap-2 text-lg font-semibold"><History className="h-5 w-5 text-blue-600" />{ui("System version & feature log")}</h2><p className="mt-1 text-sm text-slate-500">{ui("Central history of deployed features and changes.")}</p></div><div className="flex gap-2"><StatusBadge tone="blue">v{authUser?.system_version || "—"}</StatusBadge><StatusBadge tone="neutral">{authUser?.system_revision === "local" ? ui("Local build") : String(authUser?.system_revision || "—").slice(0, 8)}</StatusBadge></div></div>
           </div>
           <div className="space-y-4">
-            {RELEASE_NOTES.map((release, index) => <article key={release.version} className="surface-panel rounded-2xl p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><StatusBadge tone={index === 0 ? "emerald" : "neutral"}>v{release.version}</StatusBadge><h3 className="font-semibold text-slate-900">{release.title}</h3></div><time className="text-xs text-slate-500" dateTime={release.date}>{new Date(`${release.date}T00:00:00+07:00`).toLocaleDateString(preferences.language === "th" ? "th-TH" : "en-US", { dateStyle: "medium" })}</time></div><ul className="mt-4 space-y-2">{release.features.map((feature) => <li key={feature} className="flex gap-2 text-sm text-slate-700"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500" />{feature}</li>)}</ul></article>)}
+            {RELEASE_NOTES.map((release, index) => <article key={release.version} className="surface-panel rounded-2xl p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><StatusBadge tone={index === 0 ? "emerald" : "neutral"}>v{release.version}</StatusBadge><h3 className="font-semibold text-slate-900">{release.title}</h3></div><time className="text-xs text-slate-500" dateTime={release.date}>{new Date(`${release.date}T00:00:00+07:00`).toLocaleDateString(language === "th" ? "th-TH" : "en-US", { dateStyle: "medium" })}</time></div><ul className="mt-4 space-y-2">{release.features.map((feature) => <li key={feature} className="flex gap-2 text-sm text-slate-700"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500" />{feature}</li>)}</ul></article>)}
           </div>
         </div>
       )}
@@ -311,8 +299,10 @@ export function SettingsScreen({
       </button>}
 
       {section === "bot" && <>
+        {canEditSettings && <MessengerEventLabels pages={messengerPages} eventNames={eventNameById}
+          language={language} apiFetch={apiFetch} />}
       <PageBanner tone="blue" icon={<SettingsIcon className="h-4 w-4" />}>
-        Bot defaults and webhook settings apply workspace-wide. A Facebook Page can serve several events and asks each visitor to choose first.
+        {ui("Bot defaults and webhook settings apply workspace-wide. A Facebook Page can serve several events and asks each visitor to choose first.")}
       </PageBanner>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-8">
@@ -322,18 +312,18 @@ export function SettingsScreen({
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="flex items-center gap-2 text-lg font-semibold">
                     <Bot className="h-5 w-5 text-blue-600" />
-                    AI Defaults
+                    {ui("AI Defaults")}
                   </h3>
-                  <HelpPopover label="Open note for AI Defaults">
-                    Organization-wide prompt policy and baseline model are configured here. Only create per-event overrides when a workspace genuinely needs different behavior than the shared default.
+                  <HelpPopover label={ui("Open note for AI Defaults")}>
+                    {ui("Organization-wide prompt policy and baseline model are configured here. Only create per-event overrides when a workspace genuinely needs different behavior than the shared default.")}
                   </HelpPopover>
                 </div>
-                <p className="text-sm text-slate-500">Organization-wide prompt and baseline model.</p>
+                <p className="text-sm text-slate-500">{ui("Organization-wide prompt and baseline model.")}</p>
                 <StatusLine
                   className="mt-1"
                   items={[
-                    aiSettingsDirty ? "Unsaved changes" : "All changes saved",
-                    llmModelsLoading ? "Syncing model list" : null,
+                    aiSettingsDirty ? ui("Unsaved changes") : ui("All changes saved"),
+                    llmModelsLoading ? ui("Syncing model list") : null,
                   ]}
                 />
               </div>
@@ -345,7 +335,7 @@ export function SettingsScreen({
                 className="w-full text-sm sm:w-auto"
               >
                 {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                Save AI Policy
+                {ui("Save AI Policy")}
               </ActionButton>
             </div>
             <div className="space-y-4">
@@ -353,41 +343,41 @@ export function SettingsScreen({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Organization Defaults</p>
-                      <HelpPopover label="Open note for Organization Defaults">
-                        Every event inherits these settings unless an event-specific override is enabled. Keep universal tone, model choice, and escalation behavior here rather than repeating it on each event.
+                      <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Organization Defaults")}</p>
+                      <HelpPopover label={ui("Open note for Organization Defaults")}>
+                        {ui("Every event inherits these settings unless an event-specific override is enabled. Keep universal tone, model choice, and escalation behavior here rather than repeating it on each event.")}
                       </HelpPopover>
                     </div>
-                    <p className="mt-1 text-sm text-slate-500">Inherited unless an event override is enabled.</p>
+                    <p className="mt-1 text-sm text-slate-500">{ui("Inherited unless an event override is enabled.")}</p>
                   </div>
-                  <StatusLine items={["Organization-wide", "Not event facts"]} />
+                  <StatusLine items={[ui("Organization-wide"), ui("Not event facts")]} />
                 </div>
 
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-bold uppercase text-slate-500">Organization System Prompt</label>
-                    <HelpPopover label="Open note for Organization System Prompt">
-                      Organization-wide tone, safety rules, and escalation behavior belong here. Event-specific content should stay in Context.
+                    <label className="block text-xs font-bold uppercase text-slate-500">{ui("Organization System Prompt")}</label>
+                    <HelpPopover label={ui("Open note for Organization System Prompt")}>
+                      {ui("Organization-wide tone, safety rules, and escalation behavior belong here. Event-specific content should stay in Context.")}
                     </HelpPopover>
                   </div>
                   <textarea
                     value={settings.global_system_prompt}
                     onChange={(event) => onSettingsChange({ ...settings, global_system_prompt: event.target.value })}
                     className="h-40 w-full resize-none rounded-xl border border-slate-200 bg-white p-4 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    placeholder="Shared tone, safety rules, escalation behavior, and operating style. Do not put event schedules, prices, venue details, or event-specific FAQs here."
+                    placeholder={ui("Shared tone, safety rules, escalation behavior, and operating style. Do not put event schedules, prices, venue details, or event-specific FAQs here.")}
                   />
                   <InlineWarning tone="amber" className="mt-2 text-xs">
-                    Keep event-specific facts in the selected event Context. Anything saved here is inherited by every event in this organizer.
+                    {ui("Keep event-specific facts in the selected event Context. Anything saved here is inherited by every event in this organizer.")}
                   </InlineWarning>
                 </div>
 
-                <p className="text-sm text-slate-500">Model selection: Settings Center → AI Management.</p>
+                <p className="text-sm text-slate-500">{ui("Model selection: Settings Center → AI Management.")}</p>
               </div>
 
               {llmModelsError && <p className="text-xs text-rose-600">{llmModelsError}</p>}
               {settingsMessage && (
                 <p className={`text-xs ${settingsMessage.toLowerCase().includes("failed") || settingsMessage.toLowerCase().includes("error") ? "text-rose-600" : "text-emerald-600"}`}>
-                  {settingsMessage}
+                  {ui(settingsMessage)}
                 </p>
               )}
             </div>
@@ -399,37 +389,37 @@ export function SettingsScreen({
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="flex items-center gap-2 text-lg font-semibold">
                     <Link2 className="h-5 w-5 text-blue-600" />
-                    Bot Connection Library
+                    {ui("Bot Connection Library")}
                   </h3>
-                  <HelpPopover label="Open note for Bot Connection Library">
-                    These are reusable bot and channel credentials owned by the same workspace as the selected event.
+                  <HelpPopover label={ui("Open note for Bot Connection Library")}>
+                    {ui("These are reusable bot and channel credentials owned by the same workspace as the selected event.")}
                   </HelpPopover>
                 </div>
                 <p className="mt-1 text-sm text-slate-500">
-                  Connections not currently routed to the selected event.
+                  {ui("Connections not currently routed to the selected event.")}
                 </p>
               </div>
             </div>
 
             <InlineWarning tone="amber">
-              Facebook Pages can link several events. Other channel types still route to one event at a time.
+              {ui("Facebook Pages can link several events. Other channel types still route to one event at a time.")}
             </InlineWarning>
 
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <div className="surface-tile rounded-xl px-3 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Connections</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Connections")}</p>
                 <p className="mt-1 text-lg font-bold text-slate-900">{workspaceChannelCount}</p>
               </div>
               <div className="surface-tile rounded-xl px-3 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Active</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Active")}</p>
                 <p className="mt-1 text-lg font-bold text-slate-900">{workspaceActiveChannelCount}</p>
               </div>
               <div className="surface-tile rounded-xl px-3 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Platforms</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Platforms")}</p>
                 <p className="mt-1 text-lg font-bold text-slate-900">{workspaceChannelPlatformCount}</p>
               </div>
               <div className="surface-tile rounded-xl px-3 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Events linked</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Events linked")}</p>
                 <p className="mt-1 text-lg font-bold text-slate-900">{workspaceChannelEventCount}</p>
               </div>
             </div>
@@ -437,8 +427,8 @@ export function SettingsScreen({
             {workspaceChannelPreview.length === 0 ? (
               <div className="surface-dashed rounded-xl border border-dashed p-4 text-sm text-slate-400">
                 {workspaceChannelCount === 0
-                  ? "No bot connections have been configured yet."
-                  : "All bot connections are currently routed to the selected event. Manage them in Selected Event Channels below."}
+                  ? ui("No bot connections have been configured yet.")
+                  : ui("All bot connections are currently routed to the selected event. Manage them in Selected Event Channels below.")}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -467,7 +457,7 @@ export function SettingsScreen({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-sm font-semibold leading-snug text-slate-900">{channel.display_name}</p>
-                            {isSelected && <SelectionMarker />}
+                            {isSelected && <SelectionMarker label={ui("Selected")} />}
                           </div>
                           <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                             {channel.platform_label || channel.platform}
@@ -475,7 +465,7 @@ export function SettingsScreen({
                           <p className="mt-1 text-[11px] text-slate-500">
                             {assignedEventIds(channel).length
                               ? `Linked to ${assignedEventNames(channel).join(", ")}`
-                              : "Not routed to any event"}
+                              : ui("Not routed to any event")}
                           </p>
                           <div className="mt-3 flex flex-wrap items-center gap-2">
                             <ActionButton
@@ -487,7 +477,7 @@ export function SettingsScreen({
                               className="px-3 text-sm"
                             >
                               <PencilLine className="h-3.5 w-3.5" />
-                              Configure
+                              {ui("Configure")}
                             </ActionButton>
                             <ActionButton
                               onClick={(event) => {
@@ -500,10 +490,10 @@ export function SettingsScreen({
                             >
                               <Link2 className="h-3.5 w-3.5" />
                               {channel.platform === "facebook"
-                                ? "Add This Event"
+                                ? ui("Add This Event")
                                 : assignedEventIds(channel).length
-                                  ? "Move Route to This Event"
-                                  : "Route to This Event"}
+                                  ? ui("Move Route to This Event")
+                                  : ui("Route to This Event")}
                             </ActionButton>
                           </div>
                         </div>
@@ -516,7 +506,7 @@ export function SettingsScreen({
 
             {workspaceOtherEventChannels.length > workspaceChannelPreview.length && (
               <p className="text-xs text-slate-500">
-                Showing {workspaceChannelPreview.length} of {workspaceOtherEventChannels.length} bot connections not currently routed to the selected event.
+                {ui("Showing")} {workspaceChannelPreview.length} {ui("of")} {workspaceOtherEventChannels.length} {ui("bot connections not currently routed to the selected event.")}
               </p>
             )}
           </div>
@@ -527,10 +517,10 @@ export function SettingsScreen({
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="flex items-center gap-2 text-lg font-semibold">
                     <Link2 className="h-5 w-5 text-blue-600" />
-                    Selected Event Channels
+                    {ui("Selected Event Channels")}
                   </h3>
-                  <HelpPopover label="Open note for Selected Event Channels">
-                    Only channels listed here can route incoming messages to the selected event. Use this section for event routing, channel health checks, and event-specific enable or disable actions.
+                  <HelpPopover label={ui("Open note for Selected Event Channels")}>
+                    {ui("Only channels listed here can route incoming messages to the selected event. Use this section for event routing, channel health checks, and event-specific enable or disable actions.")}
                   </HelpPopover>
                 </div>
                 <StatusLine
@@ -544,7 +534,7 @@ export function SettingsScreen({
                   ]}
                 />
                 {!channelsCollapsed && (
-                  <p className="text-sm text-slate-500">Assignments that apply only to the selected event.</p>
+                  <p className="text-sm text-slate-500">{ui("Assignments that apply only to the selected event.")}</p>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -557,7 +547,7 @@ export function SettingsScreen({
                     className="px-3 text-sm"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    New Connection
+                    {ui("New Connection")}
                   </ActionButton>
                 )}
                 <CollapseIconButton collapsed={channelsCollapsed} onClick={onToggleChannelsCollapsed} />
@@ -568,7 +558,7 @@ export function SettingsScreen({
               <>
                 {selectedEvent && selectedEvent.registration_availability && selectedEvent.registration_availability !== "open" ? (
                   <InlineWarning tone="amber">
-                    Channels remain connected, but closed-registration guardrails are active.
+                    {ui("Channels remain connected, but closed-registration guardrails are active.")}
                   </InlineWarning>
                 ) : (
                   <InlineWarning tone={eventOperatorGuardTone}>
@@ -578,7 +568,7 @@ export function SettingsScreen({
 
                 {visibleSelectedEventChannels.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-400">
-                    No channels are routed to this event yet. Use New Connection to create one, or route an existing connection from Bot Connection Library above.
+                    {ui("No channels are routed to this event yet. Use New Connection to create one, or route an existing connection from Bot Connection Library above.")}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -612,7 +602,7 @@ export function SettingsScreen({
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <p className="text-sm font-semibold leading-snug text-slate-900">{channel.display_name}</p>
-                                  {isSelected && <SelectionMarker />}
+                                  {isSelected && <SelectionMarker label={ui("Selected")} />}
                                 </div>
                                 <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                                   {channel.platform_label || channel.platform}
@@ -622,16 +612,16 @@ export function SettingsScreen({
                             </div>
                             <StatusLine
                               items={[
-                                channel.connection_status ? `Connected ${channel.connection_status}` : "Connection incomplete",
-                                channel.is_active ? "Channel active" : "Channel inactive",
+                                channel.connection_status ? `Connected ${channel.connection_status}` : ui("Connection incomplete"),
+                                channel.is_active ? ui("Channel active") : ui("Channel inactive"),
                                 <span className={`inline-flex items-center gap-1.5 ${tokenStatusMeta.className}`}>
                                   {tokenStatusMeta.icon}
-                                  {tokenStatusMeta.label}
+                                  {ui(tokenStatusMeta.label)}
                                 </span>,
                               ]}
                             />
                             {channel.missing_requirements && channel.missing_requirements.length > 0 && (
-                              <p className="text-xs text-amber-700">Missing: {channel.missing_requirements.join(", ")}</p>
+                              <p className="text-xs text-amber-700">{ui("Missing:")} {channel.missing_requirements.join(", ")}</p>
                             )}
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                               <ActionButton
@@ -643,7 +633,7 @@ export function SettingsScreen({
                                 className="px-3 text-sm"
                               >
                                 <PencilLine className="h-3.5 w-3.5" />
-                                Configure
+                                {ui("Configure")}
                               </ActionButton>
                               <ActionButton
                                 onClick={(event) => {
@@ -655,7 +645,7 @@ export function SettingsScreen({
                                 className="px-3 text-sm"
                               >
                                 <Link2 className="h-3.5 w-3.5" />
-                                Remove from Event
+                                {ui("Remove from Event")}
                               </ActionButton>
                               <ActionButton
                                 onClick={(event) => {
@@ -667,7 +657,7 @@ export function SettingsScreen({
                                 className="px-3 text-sm"
                               >
                                 <Power className="h-3.5 w-3.5" />
-                                {toggleLabel}
+                                {ui(toggleLabel)}
                               </ActionButton>
                             </div>
                           </div>
@@ -678,12 +668,12 @@ export function SettingsScreen({
                 )}
                 {selectedEvent && selectedEventChannelWritesLocked && (
                   <p className="text-xs text-amber-700">
-                    Archived, closed, or cancelled events cannot link or re-enable channels. You can still remove an assignment or disable an active channel if you want to stop replies entirely.
+                    {ui("Archived, closed, or cancelled events cannot link or re-enable channels. You can still remove an assignment or disable an active channel if you want to stop replies entirely.")}
                   </p>
                 )}
                 {selectedEvent && !selectedEventChannelWritesLocked && selectedEvent.registration_availability && selectedEvent.registration_availability !== "open" && (
                   <p className="text-xs text-slate-500">
-                    Channel wiring stays available, but this event currently responds with guardrails for <span className="font-semibold">{getRegistrationAvailabilityLabel(selectedEvent.registration_availability)}</span> instead of accepting normal registrations.
+                    {ui("Channel wiring stays available, but this event currently responds with guardrails for")} <span className="font-semibold">{getRegistrationAvailabilityLabel(selectedEvent.registration_availability)}</span> {ui("instead of accepting normal registrations.")}
                   </p>
                 )}
               </>
@@ -698,14 +688,14 @@ export function SettingsScreen({
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="flex items-center gap-2 text-lg font-semibold">
                     <SettingsIcon className="h-5 w-5 text-blue-600" />
-                    Webhook & Sync
+                    {ui("Webhook & Sync")}
                   </h3>
-                  <HelpPopover label="Open note for Webhook & Sync">
-                    Organization-level endpoints live here. Selecting a channel card only changes which event assignment you are inspecting, not the underlying shared endpoint configuration.
+                  <HelpPopover label={ui("Open note for Webhook & Sync")}>
+                    {ui("Organization-level endpoints live here. Selecting a channel card only changes which event assignment you are inspecting, not the underlying shared endpoint configuration.")}
                   </HelpPopover>
                 </div>
                 {!webhookConfigCollapsed && (
-                  <p className="text-sm text-slate-500">Shared endpoints and sync secrets for connected channels.</p>
+                  <p className="text-sm text-slate-500">{ui("Shared endpoints and sync secrets for connected channels.")}</p>
                 )}
               </div>
               <CollapseIconButton collapsed={webhookConfigCollapsed} onClick={onToggleWebhookConfigCollapsed} />
@@ -732,14 +722,14 @@ export function SettingsScreen({
                           className="px-3 text-sm"
                         >
                           <PencilLine className="h-3.5 w-3.5" />
-                          Configure
+                          {ui("Configure")}
                         </ActionButton>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusLine
                           items={[
                             setupSelectedChannel.connection_status || "incomplete",
-                            setupSelectedChannel.is_active ? "active" : "inactive",
+                            setupSelectedChannel.is_active ? ui("active") : ui("inactive"),
                           ]}
                         />
                       </div>
@@ -749,8 +739,8 @@ export function SettingsScreen({
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      <p className="text-sm font-semibold text-slate-900">No channel selected</p>
-                      <p className="text-xs text-slate-500">Assign the first event channel to load endpoint setup details here.</p>
+                      <p className="text-sm font-semibold text-slate-900">{ui("No channel selected")}</p>
+                      <p className="text-xs text-slate-500">{ui("Assign the first event channel to load endpoint setup details here.")}</p>
                       <ActionButton
                         onClick={() => onOpenChannelConfigDialog()}
                         tone="blue"
@@ -758,7 +748,7 @@ export function SettingsScreen({
                         className="px-3 text-sm"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        Assign Channel
+                        {ui("Assign Channel")}
                       </ActionButton>
                     </div>
                   )}
@@ -766,7 +756,7 @@ export function SettingsScreen({
                 <div className="surface-subpanel rounded-2xl p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div className="min-w-0 flex-1">
-                      <label className="block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Webhook Endpoint</label>
+                      <label className="block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Webhook Endpoint")}</label>
                       <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
                         <Link2 className="h-4 w-4 shrink-0 text-slate-400" />
                         <select
@@ -776,7 +766,7 @@ export function SettingsScreen({
                         >
                           {setupWebhookItems.map((item) => (
                             <option key={item.key} value={item.key}>
-                              {item.label}
+                              {ui(item.label)}
                             </option>
                           ))}
                         </select>
@@ -785,15 +775,15 @@ export function SettingsScreen({
                     <button
                       onClick={() => void onCopyToClipboard(selectedWebhookConfigItem.value)}
                       className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
-                      aria-label={`Copy ${selectedWebhookConfigItem.label}`}
+                      aria-label={`${ui("Copy")}: ${ui(selectedWebhookConfigItem.label)}`}
                     >
                       {copied ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4 text-slate-400" />}
-                      <span>Copy URL</span>
+                      <span>{ui("Copy URL")}</span>
                     </button>
                   </div>
                   <div className="mt-4">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Selected Endpoint</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">{selectedWebhookConfigItem.label}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Selected Endpoint")}</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">{ui(selectedWebhookConfigItem.label)}</p>
                   </div>
                   <textarea
                     readOnly
@@ -808,7 +798,7 @@ export function SettingsScreen({
                   ) : null}
                   {setupSelectedChannel?.platform === "web_chat" && (
                     <div className="mt-3 space-y-2 rounded-2xl border border-violet-100 bg-violet-50 p-3">
-                      <p className="text-xs font-semibold text-violet-800">Web Chat Embed Snippet</p>
+                      <p className="text-xs font-semibold text-violet-800">{ui("Web Chat Embed Snippet")}</p>
                       <pre className="overflow-x-auto rounded-lg border border-violet-100 bg-white p-3 text-[11px] leading-relaxed text-slate-700">
                         <code>{buildWebChatEmbedSnippet(appUrl, setupSelectedChannel.external_id)}</code>
                       </pre>
@@ -817,23 +807,23 @@ export function SettingsScreen({
                           onClick={() => void onCopyToClipboard(buildWebChatEmbedSnippet(appUrl, setupSelectedChannel.external_id))}
                           tone="violet"
                         >
-                          Copy Embed
+                          {ui("Copy Embed")}
                         </ActionButton>
                         <ActionButton
                           onClick={() => void onCopyToClipboard(`${appUrl}/api/webchat/config/${encodeURIComponent(setupSelectedChannel.external_id)}`)}
                           tone="neutral"
                         >
-                          Copy Config URL
+                          {ui("Copy Config URL")}
                         </ActionButton>
                       </div>
                     </div>
                   )}
-                  <p className="mt-3 text-xs text-slate-500">Endpoint list auto-filters by the selected channel platform.</p>
+                  <p className="mt-3 text-xs text-slate-500">{ui("Endpoint list auto-filters by the selected channel platform.")}</p>
                 </div>
                 <div className="surface-subpanel rounded-2xl p-4">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Verify Token</label>
-                    <StatusLine items={[webhookSettingsDirty ? "Unsaved" : "Saved"]} />
+                    <label className="block text-xs font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Verify Token")}</label>
+                    <StatusLine items={[webhookSettingsDirty ? ui("Unsaved") : ui("Saved")]} />
                   </div>
                   <div className="flex gap-2">
                     <input
@@ -848,7 +838,7 @@ export function SettingsScreen({
                       className="px-3"
                     >
                       <Save className="h-5 w-5" />
-                      Save
+                      {ui("Save")}
                     </ActionButton>
                   </div>
                 </div>

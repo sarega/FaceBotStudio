@@ -40,6 +40,7 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
   await db.initialize();
   for (const role of ["owner", "viewer"] as const) {
     const user = await db.createUser({ username: `test-${role}`, display_name: role, password_hash: "unused", role });
+    await db.upsertUserPreferences(user.id, { language: "en", timezone: "Asia/Bangkok" });
     await db.createSession(user.id, hashSessionToken(`test-${role}`), new Date(Date.now() + 60000));
   }
   const first = await db.createOrganizerProfile("org_default", { name: "First" });
@@ -120,6 +121,7 @@ test("organizer create, switch, reload and permission workflow", { timeout: 6000
       page.on("dialog", (dialog) => void dialog.accept());
       await page.setCookie({ name: "fbs_session", value: "test-owner", url: origin });
       await page.evaluateOnNewDocument((id) => {
+        localStorage.setItem("meetrix-language", "en");
         sessionStorage.setItem("facebotstudio-workspace-session-v1", JSON.stringify({
           eventId: id, activeTab: "event", eventWorkspaceView: "setup",
         }));

@@ -1,3 +1,4 @@
+import { useAdminCopy } from "../../../lib/adminWorkspaceCopy";
 import type { RefObject } from "react";
 import { motion } from "motion/react";
 import {
@@ -225,6 +226,7 @@ export function ContextScreen({
   formatCompactNumber,
   formatUsdCost,
 }: ContextScreenProps) {
+  const ui = useAdminCopy();
   const editableContext = splitContextForEditor(settings.context);
   return (
     <motion.div
@@ -236,7 +238,7 @@ export function ContextScreen({
     >
       <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold">Context</h2>
+          <h2 className="text-lg font-semibold">{ui("Context")}</h2>
           {selectedEvent && (
             <StatusBadge tone={getEventStatusTone(selectedEvent.effective_status)}>
               {getEventStatusLabel(selectedEvent.effective_status)}
@@ -246,10 +248,10 @@ export function ContextScreen({
         <StatusLine
           className="mt-1"
           items={[
-            "Context note",
-            "Knowledge base",
-            "Retrieval tools",
-            eventContextDirty ? "Unsaved changes" : "Saved",
+            ui("Context note"),
+            ui("Knowledge base"),
+            ui("Retrieval tools"),
+            eventContextDirty ? ui("Unsaved changes") : ui("Saved"),
           ]}
         />
       </div>
@@ -260,17 +262,17 @@ export function ContextScreen({
               <div className={`flex flex-col gap-2 lg:flex-row lg:justify-between ${eventCollapsed ? "lg:items-center" : "lg:items-start"}`}>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-semibold">Event Context</h2>
+                    <h2 className="text-lg font-semibold">{ui("Event Context")}</h2>
                     {!eventCollapsed && (
-                      <HelpPopover label="Open note for Event Context">
-                        Per-event FAQ, source text, and response guidance for the selected workspace.
+                      <HelpPopover label={ui("Open note for Event Context")}>
+                        {ui("Per-event FAQ, source text, and response guidance for the selected workspace.")}
                       </HelpPopover>
                     )}
                   </div>
-                  <StatusLine items={[eventContextDirty ? "Unsaved changes" : "All changes saved"]} />
+                  <StatusLine items={[eventContextDirty ? ui("Unsaved changes") : ui("All changes saved")]} />
                   {settings.event_type === "campaign" && <div className="mt-2 space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-slate-700">
-                    <p><strong>Campaign only:</strong> your existing Global System Prompt is inherited. Use this Event Context for campaign facts, FAQs, response instructions and follow-up questions. Other events are not retrieved.</p>
-                    {canManageKnowledge && <details><summary className="cursor-pointer font-semibold">View inherited Global System Prompt (read only)</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans">{settings.global_system_prompt || "No global prompt configured."}</pre></details>}
+                    <p><strong>{ui("Campaign only:")}</strong> {ui("your existing Global System Prompt is inherited. Use this Event Context for campaign facts, FAQs, response instructions and follow-up questions. Other events are not retrieved.")}</p>
+                    {canManageKnowledge && <details><summary className="cursor-pointer font-semibold">{ui("View inherited Global System Prompt (read only)")}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans">{settings.global_system_prompt || "No global prompt configured."}</pre></details>}
                   </div>}
                 </div>
                 <div className="flex w-full items-stretch gap-2 sm:w-auto lg:justify-end">
@@ -283,7 +285,7 @@ export function ContextScreen({
                         className="min-w-0 flex-1 text-sm sm:flex-none"
                       >
                         {contextOptimizing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                        {contextOptimizing ? "Optimizing..." : "Optimize Context"}
+                        {contextOptimizing ? ui("Optimizing...") : ui("Optimize Context")}
                       </ActionButton>
                       <ActionButton
                         onClick={() => void onSaveEventContext()}
@@ -293,7 +295,7 @@ export function ContextScreen({
                         className="min-w-0 flex-1 text-sm sm:flex-none"
                       >
                         {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                        Save Event Context
+                        {ui("Save Event Context")}
                       </ActionButton>
                       <div className="relative shrink-0" ref={knowledgeActionsRef}>
                         <ActionButton
@@ -305,7 +307,7 @@ export function ContextScreen({
                           aria-haspopup="menu"
                         >
                           {knowledgeResetting ? <RefreshCw className="h-4 w-4 animate-spin" /> : <AlertCircle className="h-4 w-4" />}
-                          <span className="sr-only sm:not-sr-only">Danger</span>
+                          <span className="sr-only sm:not-sr-only">{ui("Danger")}</span>
                           <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${knowledgeActionsOpen ? "rotate-180" : ""}`} />
                         </ActionButton>
                         {knowledgeActionsOpen && (
@@ -319,7 +321,7 @@ export function ContextScreen({
                               role="menuitem"
                             >
                               <AlertCircle className="h-4 w-4 shrink-0" />
-                              <span className="font-medium">Clear Knowledge Docs</span>
+                              <span className="font-medium">{ui("Clear Knowledge Docs")}</span>
                             </button>
                             <button
                               onClick={() => {
@@ -330,7 +332,7 @@ export function ContextScreen({
                               role="menuitem"
                             >
                               <AlertCircle className="h-4 w-4 shrink-0" />
-                              <span className="font-medium">Clear Context + Reset Gates</span>
+                              <span className="font-medium">{ui("Clear Context + Reset Gates")}</span>
                             </button>
                             <button
                               onClick={() => {
@@ -341,7 +343,7 @@ export function ContextScreen({
                               role="menuitem"
                             >
                               <AlertCircle className="h-4 w-4 shrink-0" />
-                              <span className="font-medium">Reset All Knowledge</span>
+                              <span className="font-medium">{ui("Reset All Knowledge")}</span>
                             </button>
                           </div>
                         )}
@@ -358,9 +360,9 @@ export function ContextScreen({
                   <div className="mb-3 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-emerald-900">
                     <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold">Protected promotion gates are active</p>
+                      <p className="text-sm font-semibold">{ui("Protected promotion gates are active")}</p>
                       <p className="mt-0.5 text-xs text-emerald-700">
-                        {editableContext.gateLines.length} gate{editableContext.gateLines.length === 1 ? "" : "s"} will verify conditions before releasing protected codes.
+                        {editableContext.gateLines.length} {ui("gate")}{editableContext.gateLines.length === 1 ? "" : "s"} {ui("will verify conditions before releasing protected codes.")}
                       </p>
                     </div>
                     <button
@@ -369,7 +371,7 @@ export function ContextScreen({
                       disabled={!canManageKnowledge}
                       className="shrink-0 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Remove gates
+                      {ui("Remove gates")}
                     </button>
                   </div>
                 )}
@@ -381,10 +383,10 @@ export function ContextScreen({
                     context: composeContextFromEditor(event.target.value, editableContext.gateLines),
                   })}
                   className="min-h-[16rem] w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-blue-500"
-                  placeholder="Event-specific FAQ, speaker details, agenda, venue notes, policies, etc."
+                  placeholder={ui("Event-specific FAQ, speaker details, agenda, venue notes, policies, etc.")}
                 />
                 <p className="mt-2 text-xs text-slate-500">
-                  Optimize restructures your draft and creates protected promotion gates automatically. Review the result before saving.
+                  {ui("Optimize restructures your draft and creates protected promotion gates automatically. Review the result before saving.")}
                 </p>
                 {settingsMessage && (
                   <p className={`mt-3 text-xs ${settingsMessage.toLowerCase().includes("failed") || settingsMessage.toLowerCase().includes("error") ? "text-rose-600" : "text-emerald-600"}`}>
@@ -398,10 +400,10 @@ export function ContextScreen({
           <div className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${knowledgeDocumentsCollapsed ? "p-2.5 sm:p-3" : "p-3 sm:p-4"}`}>
             <div className={`${knowledgeDocumentsCollapsed ? "mb-0" : "mb-3"} flex flex-col gap-2 sm:flex-row sm:justify-between ${knowledgeDocumentsCollapsed ? "sm:items-center" : "sm:items-start"}`}>
               <div className="flex items-center gap-2">
-                <h3 className="text-lg font-semibold">Knowledge Documents</h3>
+                <h3 className="text-lg font-semibold">{ui("Knowledge Documents")}</h3>
                 {!knowledgeDocumentsCollapsed && (
-                  <HelpPopover label="Open note for Knowledge Documents">
-                    Attach reusable notes, FAQ fragments, policy text, URLs, or import text-based files into the selected event.
+                  <HelpPopover label={ui("Open note for Knowledge Documents")}>
+                    {ui("Attach reusable notes, FAQ fragments, policy text, URLs, or import text-based files into the selected event.")}
                   </HelpPopover>
                 )}
               </div>
@@ -421,7 +423,7 @@ export function ContextScreen({
                       tone="neutral"
                       className="text-sm"
                     >
-                      Import File
+                      {ui("Import File")}
                     </ActionButton>
                     {editingDocumentId && (
                       <ActionButton
@@ -429,7 +431,7 @@ export function ContextScreen({
                         tone="neutral"
                         className="text-sm"
                       >
-                        Cancel Edit
+                        {ui("Cancel Edit")}
                       </ActionButton>
                     )}
                   </>
@@ -442,28 +444,28 @@ export function ContextScreen({
               <>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Title</label>
+                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">{ui("Title")}</label>
                     <input
                       value={documentTitle}
                       onChange={(event) => onDocumentTitleChange(event.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                      placeholder="e.g. Venue parking rules"
+                      placeholder={ui("e.g. Venue parking rules")}
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Source Type</label>
+                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">{ui("Source Type")}</label>
                     <select
                       value={documentSourceType}
                       onChange={(event) => onDocumentSourceTypeChange(event.target.value as "note" | "document" | "url")}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="note">Note</option>
-                      <option value="document">Document</option>
+                      <option value="note">{ui("Note")}</option>
+                      <option value="document">{ui("Document")}</option>
                       <option value="url">URL</option>
                     </select>
                   </div>
                   <div className="md:col-span-2">
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Source URL (Optional)</label>
+                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">{ui("Source URL (Optional)")}</label>
                     <input
                       value={documentSourceUrl}
                       onChange={(event) => onDocumentSourceUrlChange(event.target.value)}
@@ -472,13 +474,13 @@ export function ContextScreen({
                     />
                   </div>
                   <div className="md:col-span-2">
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Document Content</label>
+                    <label className="mb-1 block text-xs font-bold uppercase text-slate-500">{ui("Document Content")}</label>
                     <textarea
                       rows={7}
                       value={documentContent}
                       onChange={(event) => onDocumentContentChange(event.target.value)}
                       className="min-h-[11rem] w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-blue-500"
-                      placeholder="Paste FAQ answers, rules, agenda details, speaker notes, or any event-specific reference content here."
+                      placeholder={ui("Paste FAQ answers, rules, agenda details, speaker notes, or any event-specific reference content here.")}
                     />
                   </div>
                 </div>
@@ -492,10 +494,10 @@ export function ContextScreen({
                     className="w-full text-sm sm:w-auto"
                   >
                     {documentsLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                    {editingDocumentId ? "Update Document" : "Save Document"}
+                    {editingDocumentId ? ui("Update Document") : ui("Save Document")}
                   </ActionButton>
                   <p className="text-xs text-slate-500">
-                    Imported text is chunked after save so the same document store stays clean and reusable.
+                    {ui("Imported text is chunked after save so the same document store stays clean and reusable.")}
                   </p>
                 </div>
 
@@ -519,17 +521,17 @@ export function ContextScreen({
                 aria-label={`${attachedDocumentsCollapsed ? "Expand" : "Collapse"} Attached Documents`}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-semibold">Attached Documents</h3>
+                  <h3 className="text-lg font-semibold">{ui("Attached Documents")}</h3>
                   <span className="text-xs font-medium text-slate-500">{filteredDocuments.length}</span>
                 </div>
                 {!attachedDocumentsCollapsed && (
-                  <p className="mt-1 text-xs text-slate-500">Only active documents are used during retrieval.</p>
+                  <p className="mt-1 text-xs text-slate-500">{ui("Only active documents are used during retrieval.")}</p>
                 )}
               </button>
               <div className="flex items-center gap-2">
                 {!attachedDocumentsCollapsed && (
-                  <HelpPopover label="Open note for Attached Documents">
-                    Only active documents are used during retrieval.
+                  <HelpPopover label={ui("Open note for Attached Documents")}>
+                    {ui("Only active documents are used during retrieval.")}
                   </HelpPopover>
                 )}
                 {!attachedDocumentsCollapsed && (
@@ -537,7 +539,7 @@ export function ContextScreen({
                     onClick={() => void onRefreshDocuments(selectedEventId)}
                     disabled={documentsLoading || !selectedEventId}
                     className="rounded-xl p-2 transition-colors hover:bg-slate-100 disabled:opacity-50"
-                    title="Refresh documents"
+                    title={ui("Refresh documents")}
                   >
                     <RefreshCw className={`h-4 w-4 text-slate-500 ${documentsLoading ? "animate-spin" : ""}`} />
                   </button>
@@ -554,13 +556,13 @@ export function ContextScreen({
                     value={documentListQuery}
                     onChange={(event) => onDocumentListQueryChange(event.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-10 pr-10 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    placeholder="Search documents by title, content, source, or status"
+                    placeholder={ui("Search documents by title, content, source, or status")}
                   />
                   {documentListQuery && (
                     <button
                       onClick={() => onDocumentListQueryChange("")}
                       className="absolute right-3 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-600"
-                      aria-label="Clear document search"
+                      aria-label={ui("Clear document search")}
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -570,7 +572,7 @@ export function ContextScreen({
                 <div className="space-y-3">
                   {filteredDocuments.length === 0 && (
                     <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-sm text-slate-500">
-                      {deferredDocumentListQuery ? "No documents match this search." : "No documents attached to this event yet."}
+                      {deferredDocumentListQuery ? ui("No documents match this search.") : ui("No documents attached to this event yet.")}
                     </div>
                   )}
                   {filteredDocuments.map((document) => {
@@ -595,7 +597,7 @@ export function ContextScreen({
                               items={[
                                 document.source_type,
                                 `${document.chunk_count || 0} chunks`,
-                                document.is_active ? "Active" : "Inactive",
+                                document.is_active ? ui("Active") : ui("Inactive"),
                                 `Embed ${document.embedding_status || "pending"}`,
                               ]}
                             />
@@ -604,7 +606,7 @@ export function ContextScreen({
                           <CollapseIconButton
                             collapsed={documentCollapsed}
                             onClick={() => onToggleContextDocumentCollapsed(document.id)}
-                            label="document"
+                            label={ui("document")}
                             className="self-start"
                           />
                         </div>
@@ -620,10 +622,10 @@ export function ContextScreen({
                                 className="px-3"
                               >
                                 <PencilLine className="h-3.5 w-3.5" />
-                                Edit
+                                {ui("Edit")}
                               </ActionButton>
                               <InlineActionsMenu
-                                label="Actions"
+                                label={ui("Actions")}
                                 tone={document.is_active ? "amber" : "neutral"}
                               >
                                 <MenuActionItem
@@ -632,7 +634,7 @@ export function ContextScreen({
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                   <span className="font-medium">
-                                    {selectedDocumentForChunksId === document.id ? "Viewing Chunks" : "View Chunks"}
+                                    {selectedDocumentForChunksId === document.id ? ui("Viewing Chunks") : ui("View Chunks")}
                                   </span>
                                 </MenuActionItem>
                                 {document.source_url && (
@@ -644,7 +646,7 @@ export function ContextScreen({
                                     className="mt-1"
                                   >
                                     <ExternalLink className="h-3.5 w-3.5" />
-                                    <span className="font-medium">Open Source URL</span>
+                                    <span className="font-medium">{ui("Open Source URL")}</span>
                                   </MenuActionLink>
                                 )}
                                 <MenuActionItem
@@ -655,7 +657,7 @@ export function ContextScreen({
                                 >
                                   <Power className="h-3.5 w-3.5" />
                                   <span className="font-medium">
-                                    {document.is_active ? "Disable Document" : "Enable Document"}
+                                    {document.is_active ? ui("Disable Document") : ui("Enable Document")}
                                   </span>
                                 </MenuActionItem>
                               </InlineActionsMenu>
@@ -678,12 +680,12 @@ export function ContextScreen({
                 className="min-w-0 flex-1 text-left"
                 aria-label={`${chunkInspectorCollapsed ? "Expand" : "Collapse"} Chunk Inspector`}
               >
-                <h3 className="font-semibold text-slate-900">Chunk Inspector</h3>
+                <h3 className="font-semibold text-slate-900">{ui("Chunk Inspector")}</h3>
               </button>
               <div className="flex items-center gap-2">
                 {!chunkInspectorCollapsed && (
-                  <HelpPopover label="Open note for Chunk Inspector">
-                    Preview the exact chunks available for retrieval from the selected document.
+                  <HelpPopover label={ui("Open note for Chunk Inspector")}>
+                    {ui("Preview the exact chunks available for retrieval from the selected document.")}
                   </HelpPopover>
                 )}
                 {!chunkInspectorCollapsed && selectedDocumentForChunks && (
@@ -691,7 +693,7 @@ export function ContextScreen({
                     onClick={() => void onFetchDocumentChunks(selectedDocumentForChunks.id, selectedEventId)}
                     disabled={documentChunksLoading}
                     className="rounded-xl p-2 transition-colors hover:bg-slate-200 disabled:opacity-50"
-                    title="Refresh chunks"
+                    title={ui("Refresh chunks")}
                   >
                     <RefreshCw className={`h-4 w-4 text-slate-500 ${documentChunksLoading ? "animate-spin" : ""}`} />
                   </button>
@@ -704,7 +706,7 @@ export function ContextScreen({
               <>
                 {!selectedDocumentForChunks ? (
                   <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-500">
-                    Select a document to inspect its chunks.
+                    {ui("Select a document to inspect its chunks.")}
                   </div>
                 ) : (
                   <div className="space-y-2.5">
@@ -715,7 +717,7 @@ export function ContextScreen({
                         items={[
                           selectedDocumentForChunks.source_type,
                           `${selectedDocumentForChunks.chunk_count || 0} chunks`,
-                          selectedDocumentForChunks.is_active ? "active" : "inactive",
+                          selectedDocumentForChunks.is_active ? ui("active") : ui("inactive"),
                           `embed ${selectedDocumentForChunks.embedding_status || "pending"}`,
                         ]}
                       />
@@ -724,18 +726,18 @@ export function ContextScreen({
                     <div className="max-h-[24rem] space-y-2 overflow-y-auto pr-1">
                       {documentChunksLoading && (
                         <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-500">
-                          Loading chunks...
+                          {ui("Loading chunks...")}
                         </div>
                       )}
                       {!documentChunksLoading && documentChunks.length === 0 && (
                         <div className="rounded-xl border border-dashed border-slate-200 bg-white p-3 text-xs text-slate-500">
-                          No chunks generated for this document yet.
+                          {ui("No chunks generated for this document yet.")}
                         </div>
                       )}
                       {!documentChunksLoading && documentChunks.map((chunk) => (
                         <div key={chunk.id} className="rounded-xl border border-slate-200 bg-white p-3">
                           <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            Chunk {chunk.chunk_index + 1}
+                            {ui("Chunk")} {chunk.chunk_index + 1}
                           </p>
                           <p className="whitespace-pre-wrap text-sm text-slate-700">{chunk.content}</p>
                         </div>
@@ -755,12 +757,12 @@ export function ContextScreen({
                 className="min-w-0 flex-1 text-left"
                 aria-label={`${embeddingPreviewCollapsed ? "Expand" : "Collapse"} Embedding Preview`}
               >
-                <h3 className="font-semibold text-slate-900">Embedding Preview</h3>
+                <h3 className="font-semibold text-slate-900">{ui("Embedding Preview")}</h3>
               </button>
               <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
                 {!embeddingPreviewCollapsed && (
-                  <HelpPopover label="Open note for Embedding Preview">
-                    Vector-ready metadata and hook payload for the selected document.
+                  <HelpPopover label={ui("Open note for Embedding Preview")}>
+                    {ui("Vector-ready metadata and hook payload for the selected document.")}
                   </HelpPopover>
                 )}
                 {!embeddingPreviewCollapsed && selectedDocumentForChunks && (
@@ -777,13 +779,13 @@ export function ContextScreen({
                       ) : (
                         <Save className="h-4 w-4" />
                       )}
-                      Queue Embedding
+                      {ui("Queue Embedding")}
                     </ActionButton>
                     <button
                       onClick={() => void onFetchEmbeddingPreview(selectedDocumentForChunks.id, selectedEventId)}
                       disabled={embeddingPreviewLoading || embeddingEnqueueLoading}
                       className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl p-2 transition-colors hover:bg-slate-200 disabled:opacity-50"
-                      title="Refresh embedding preview"
+                      title={ui("Refresh embedding preview")}
                     >
                       <RefreshCw className={`h-4 w-4 text-slate-500 ${embeddingPreviewLoading ? "animate-spin" : ""}`} />
                     </button>
@@ -797,42 +799,42 @@ export function ContextScreen({
               <>
                 {!selectedDocumentForChunks ? (
                   <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-500">
-                    Select a document to inspect its vector-ready metadata.
+                    {ui("Select a document to inspect its vector-ready metadata.")}
                   </div>
                 ) : (
                   <div className="min-w-0 space-y-3">
                     <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-relaxed text-blue-800">
-                      After a successful queue run, the worker generates embeddings and stores vectors in this system first, so retrieval can use cosine similarity together with keyword ranking.{" "}
-                      <span className="font-semibold">Queue Embedding</span>{" "}
-                      can also send the payload to{" "}
+                      {ui("After a successful queue run, the worker generates embeddings and stores vectors in this system first, so retrieval can use cosine similarity together with keyword ranking.")}{" "}
+                      <span className="font-semibold">{ui("Queue Embedding")}</span>{" "}
+                      {ui("can also send the payload to")}{" "}
                       <span className="font-mono">EMBEDDING_HOOK_URL</span>{" "}
-                      if you also want to sync the result to an external system.
+                      {ui("if you also want to sync the result to an external system.")}
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">
                       <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3">
-                        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Document Embedding State</p>
+                        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">{ui("Document Embedding State")}</p>
                         <div className="space-y-2 text-sm">
                           <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                            <span className="text-slate-600">Embedding model</span>
+                            <span className="text-slate-600">{ui("Embedding model")}</span>
                             <span className="self-start text-xs font-medium text-slate-700 sm:self-auto">
                               {embeddingPreview?.embedding_model || "text-embedding-3-small"}
                             </span>
                           </div>
                           <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                            <span className="text-slate-600">Document status</span>
+                            <span className="text-slate-600">{ui("Document status")}</span>
                             <span className="self-start text-xs font-medium text-slate-700 sm:self-auto">
                               {embeddingPreview?.document.embedding_status || selectedDocumentForChunks.embedding_status || "pending"}
                             </span>
                           </div>
                           <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                            <span className="text-slate-600">Document content hash</span>
+                            <span className="text-slate-600">{ui("Document content hash")}</span>
                             <span className="w-full min-w-0 break-all text-left font-mono text-xs text-slate-500 sm:max-w-[14rem] sm:text-right">
                               {embeddingPreview?.document.content_hash || selectedDocumentForChunks.content_hash || "-"}
                             </span>
                           </div>
                           <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                            <span className="text-slate-600">Chunk count</span>
+                            <span className="text-slate-600">{ui("Chunk count")}</span>
                             <span className="self-start text-xs font-medium text-slate-700 sm:self-auto">
                               {embeddingPreview?.chunks.length ?? selectedDocumentForChunks.chunk_count ?? 0}
                             </span>
@@ -846,16 +848,16 @@ export function ContextScreen({
                       </div>
 
                       <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3">
-                        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Chunk Metadata</p>
+                        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">{ui("Chunk Metadata")}</p>
                         <div className="max-h-[14rem] space-y-2 overflow-y-auto overflow-x-hidden pr-1">
                           {embeddingPreviewLoading && (
                             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-                              Loading embedding preview...
+                              {ui("Loading embedding preview...")}
                             </div>
                           )}
                           {!embeddingPreviewLoading && !embeddingPreview?.chunks.length && (
                             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-                              No chunks available for embedding yet.
+                              {ui("No chunks available for embedding yet.")}
                             </div>
                           )}
                           {!embeddingPreviewLoading && embeddingPreview?.chunks.map((chunk) => (
@@ -863,7 +865,7 @@ export function ContextScreen({
                               <StatusLine
                                 className="mb-2"
                                 items={[
-                                  <>chunk {chunk.chunk_index + 1}</>,
+                                  <>{ui("chunk")} {chunk.chunk_index + 1}</>,
                                   `${chunk.char_count || chunk.content.length} chars`,
                                   `~${chunk.token_estimate || 0} tokens`,
                                   chunk.embedding_status || "pending",
@@ -877,10 +879,10 @@ export function ContextScreen({
                     </div>
 
                     <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3">
-                      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Embedding Hook Payload</p>
+                      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">{ui("Embedding Hook Payload")}</p>
                       <div className="max-h-[22rem] overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200 bg-slate-50 p-3">
                         <pre className="whitespace-pre-wrap break-all font-mono text-xs text-slate-700">
-                          {embeddingPreview ? JSON.stringify(embeddingPreview.payload, null, 2) : "Select a document to preview the embedding payload."}
+                          {embeddingPreview ? JSON.stringify(embeddingPreview.payload, null, 2) : ui("Select a document to preview the embedding payload.")}
                         </pre>
                       </div>
                     </div>
@@ -898,12 +900,12 @@ export function ContextScreen({
                 className="min-w-0 flex-1 text-left"
                 aria-label={`${retrievalDebugCollapsed ? "Expand" : "Collapse"} Retrieval Debug`}
               >
-                <h3 className="font-semibold text-slate-900">Retrieval Debug</h3>
+                <h3 className="font-semibold text-slate-900">{ui("Retrieval Debug")}</h3>
               </button>
               <div className="flex items-center gap-2">
                 {!retrievalDebugCollapsed && (
-                  <HelpPopover label="Open note for Retrieval Debug">
-                    Inspect which event chunks this workspace would send into the prompt for a specific question.
+                  <HelpPopover label={ui("Open note for Retrieval Debug")}>
+                    {ui("Inspect which event chunks this workspace would send into the prompt for a specific question.")}
                   </HelpPopover>
                 )}
                 <CollapseIconButton collapsed={retrievalDebugCollapsed} onClick={onToggleRetrievalDebugCollapsed} />
@@ -914,12 +916,12 @@ export function ContextScreen({
               <div className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.4fr,0.9fr]">
                   <div className="rounded-xl border border-slate-200 bg-white p-3">
-                    <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">Test Query</label>
+                    <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">{ui("Test Query")}</label>
                     <textarea
                       value={retrievalQuery}
                       onChange={(event) => onRetrievalQueryChange(event.target.value)}
                       rows={2}
-                      placeholder="Example: Where is this event held, how do attendees get there, and when does registration close?"
+                      placeholder={ui("Example: Where is this event held, how do attendees get there, and when does registration close?")}
                       className="w-full resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                     />
                     <div className="mt-3 flex items-center gap-2">
@@ -931,11 +933,11 @@ export function ContextScreen({
                         className="text-sm"
                       >
                         {retrievalLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                        Analyze Retrieval
+                        {ui("Analyze Retrieval")}
                       </ActionButton>
                       {retrievalDebug && (
                         <span className="text-xs text-slate-500">
-                          Event-scoped results for <span className="font-semibold text-slate-700">{selectedEvent?.name || "selected event"}</span>
+                          {ui("Event-scoped results for")} <span className="font-semibold text-slate-700">{selectedEvent?.name || "selected event"}</span>
                         </span>
                       )}
                     </div>
@@ -947,47 +949,47 @@ export function ContextScreen({
                   </div>
 
                   <div className="rounded-xl border border-slate-200 bg-white p-3">
-                    <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Prompt Layers</p>
+                    <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">{ui("Prompt Layers")}</p>
                     <div className="space-y-2 text-sm">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-slate-600">Retrieval mode</span>
+                        <span className="text-slate-600">{ui("Retrieval mode")}</span>
                         <span className="text-xs font-medium text-slate-700">
                           {retrievalDebug?.layers.retrieval_mode || "lexical"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-slate-600">Global system prompt</span>
+                        <span className="text-slate-600">{ui("Global system prompt")}</span>
                         <span className="text-xs font-medium text-slate-700">
-                          {retrievalDebug?.layers.global_system_prompt_present ? `${retrievalDebug.layers.global_system_prompt_chars} chars` : "empty"}
+                          {retrievalDebug?.layers.global_system_prompt_present ? `${retrievalDebug.layers.global_system_prompt_chars} chars` : ui("empty")}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-slate-600">Event context</span>
+                        <span className="text-slate-600">{ui("Event context")}</span>
                         <span className="text-xs font-medium text-slate-700">
-                          {retrievalDebug?.layers.event_context_present ? `${retrievalDebug.layers.event_context_chars} chars` : "empty"}
+                          {retrievalDebug?.layers.event_context_present ? `${retrievalDebug.layers.event_context_chars} chars` : ui("empty")}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-slate-600">Active documents</span>
+                        <span className="text-slate-600">{ui("Active documents")}</span>
                         <span className="text-xs font-medium text-slate-700">
                           {retrievalDebug?.layers.active_document_count ?? activeDocumentCount}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-slate-600">Active chunks</span>
+                        <span className="text-slate-600">{ui("Active chunks")}</span>
                         <span className="text-xs font-medium text-slate-700">
                           {retrievalDebug?.layers.active_chunk_count ?? documentChunks.length}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-slate-600">Vector-ready chunks</span>
+                        <span className="text-slate-600">{ui("Vector-ready chunks")}</span>
                         <span className="text-xs font-medium text-slate-700">
                           {retrievalDebug?.layers.vector_ready_chunk_count ?? 0}
                         </span>
                       </div>
                       {retrievalDebug?.layers.query_embedding_model && (
                         <div className="flex items-center justify-between gap-3">
-                          <span className="text-slate-600">Query embedding model</span>
+                          <span className="text-slate-600">{ui("Query embedding model")}</span>
                           <span className="text-xs font-medium text-slate-700">
                             {retrievalDebug.layers.query_embedding_model}
                           </span>
@@ -1002,16 +1004,16 @@ export function ContextScreen({
                     <div className="rounded-2xl border border-slate-200 bg-white p-4">
                       <div className="mb-3 flex items-center justify-between gap-3">
                         <div>
-                          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Matched Chunks</p>
-                          <p className="text-xs text-slate-500">Top ranked event chunks for this query.</p>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{ui("Matched Chunks")}</p>
+                          <p className="text-xs text-slate-500">{ui("Top ranked event chunks for this query.")}</p>
                         </div>
-                        <span className="text-xs font-medium text-slate-700">{retrievalDebug.matches.length} matches</span>
+                        <span className="text-xs font-medium text-slate-700">{retrievalDebug.matches.length} {ui("matches")}</span>
                       </div>
 
                       <div className="max-h-[26rem] space-y-3 overflow-y-auto pr-1">
                         {retrievalDebug.matches.length === 0 && (
                           <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
-                            No ranked chunks for this query. The bot will answer from global rules and event context only.
+                            {ui("No ranked chunks for this query. The bot will answer from global rules and event context only.")}
                           </div>
                         )}
                         {retrievalDebug.matches.map((match) => (
@@ -1037,7 +1039,7 @@ export function ContextScreen({
                                 className="mt-1 inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700"
                               >
                                 <ExternalLink className="h-3 w-3" />
-                                Open source URL
+                                {ui("Open source URL")}
                               </a>
                             )}
                             <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">{match.chunk_content}</p>
@@ -1047,7 +1049,7 @@ export function ContextScreen({
                     </div>
 
                     <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Injected Knowledge Context</p>
+                      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">{ui("Injected Knowledge Context")}</p>
                       <div className="max-h-[26rem] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-4">
                         <pre className="whitespace-pre-wrap font-mono text-xs text-slate-700">
                           {retrievalDebug.composed_knowledge_context || "No knowledge context was composed for this query."}
@@ -1065,10 +1067,10 @@ export function ContextScreen({
               <div>
                 <h3 className="flex items-center gap-2 text-lg font-semibold">
                   <Activity className="h-5 w-5 text-blue-600" />
-                  Event AI Usage
+                  {ui("Event AI Usage")}
                 </h3>
                 {!llmUsageCollapsed && (
-                  <p className="text-sm text-slate-500">Review this event’s recorded tokens and costs. Organization totals are in AI Management.</p>
+                  <p className="text-sm text-slate-500">{ui("Review this event’s recorded tokens and costs. Organization totals are in AI Management.")}</p>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -1077,34 +1079,34 @@ export function ContextScreen({
                     onClick={() => void onFetchLlmUsageSummary(selectedEventId)}
                     disabled={llmUsageLoading}
                     className="inline-flex h-10 items-center justify-center rounded-2xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
-                    title="Refresh LLM usage"
+                    title={ui("Refresh LLM usage")}
                   >
                     <RefreshCw className={`h-4 w-4 ${llmUsageLoading ? "animate-spin" : ""}`} />
                   </button>
                 )}
-                <CollapseIconButton collapsed={llmUsageCollapsed} onClick={onToggleLlmUsageCollapsed} label="LLM usage" />
+                <CollapseIconButton collapsed={llmUsageCollapsed} onClick={onToggleLlmUsageCollapsed} label={ui("LLM usage")} />
               </div>
             </div>
             {!llmUsageCollapsed && (
               <>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-4">
                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Gateway</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">{ui("Gateway")}</p>
                     <p className="mt-1 break-words text-sm font-semibold leading-snug text-slate-900">OpenRouter API</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Central billing point for all event chats.</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{ui("Central billing point for all event chats.")}</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Active Model</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">{ui("Active Model")}</p>
                     <p className="mt-1 break-all text-sm font-semibold leading-snug text-slate-900">{activeLlmModel}</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Current workspace resolves to this model.</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{ui("Current workspace resolves to this model.")}</p>
                   </div>
                   <div className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-600">Selected Event</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-600">{ui("Selected Event")}</p>
                     <p className="mt-1 text-sm font-semibold leading-snug text-blue-900">
-                      {formatCompactNumber(selectedEventUsage?.total_tokens || 0)} tokens
+                      {formatCompactNumber(selectedEventUsage?.total_tokens || 0)} {ui("tokens")}
                     </p>
                     <p className="mt-1 text-[11px] leading-relaxed text-blue-700">
-                      {selectedEventUsage ? `${formatUsdCost(selectedEventUsage.estimated_cost_usd)} recorded · ${formatCompactNumber(selectedEventUsage.unknown_cost_count)} unknown · ${formatCompactNumber(selectedEventUsage.request_count)} requests` : "Refresh to load usage"}
+                      {selectedEventUsage ? `${formatUsdCost(selectedEventUsage.estimated_cost_usd)} recorded · ${formatCompactNumber(selectedEventUsage.unknown_cost_count)} unknown · ${formatCompactNumber(selectedEventUsage.request_count)} requests` : ui("Refresh to load usage")}
                     </p>
                   </div>
                 </div>
@@ -1112,18 +1114,18 @@ export function ContextScreen({
                 <div className="mt-4 grid grid-cols-1 gap-3 ">
                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Top Models In Event</p>
+                      <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">{ui("Top Models In Event")}</p>
                       <span className="text-xs font-medium text-slate-500">{llmUsageSummary?.selected_event_models.length || 0}</span>
                     </div>
                     <div className="mt-3 space-y-2">
                       {(llmUsageSummary?.selected_event_models.length || 0) === 0 ? (
-                        <p className="text-xs text-slate-500">No usage captured for this event yet.</p>
+                        <p className="text-xs text-slate-500">{ui("No usage captured for this event yet.")}</p>
                       ) : (
                         llmUsageSummary?.selected_event_models.map((item) => (
                           <div key={`event-model-${item.provider}-${item.model}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
                             <div className="min-w-0">
                               <p className="truncate text-sm font-medium text-slate-900">{item.model}</p>
-                              <p className="text-[11px] text-slate-500">{formatCompactNumber(item.request_count)} requests</p>
+                              <p className="text-[11px] text-slate-500">{formatCompactNumber(item.request_count)} {ui("requests")}</p>
                             </div>
                             <div className="text-right">
                               <p className="text-xs font-semibold text-slate-900">{formatCompactNumber(item.total_tokens)} tk</p>
@@ -1139,7 +1141,7 @@ export function ContextScreen({
                 {llmUsageError && <p className="mt-3 text-xs text-rose-600">{llmUsageError}</p>}
                 {!llmUsageError && (
                   <p className="mt-3 text-xs text-slate-500">
-                    Usage is captured from the OpenRouter response payload at request time, so this can become the ledger for credit deduction later.
+                    {ui("Usage is captured from the OpenRouter response payload at request time, so this can become the ledger for credit deduction later.")}
                   </p>
                 )}
               </>

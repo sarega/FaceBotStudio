@@ -11,6 +11,7 @@ export default defineConfig(({mode}) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.endsWith('/src/lib/adminWorkspaceCopy.ts')) return 'admin-copy';
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/@zxing/')) return 'scanner';
             if (id.includes('motion')) return 'motion';

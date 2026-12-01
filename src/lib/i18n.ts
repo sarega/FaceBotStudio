@@ -2,6 +2,8 @@ export type AppLanguage = "th" | "en";
 
 const THAI_LABELS: Record<string, string> = {
   "nav.event": "อีเวนต์",
+  "nav.customers": "ลูกค้า",
+  "nav.organizer": "ผู้จัดงาน",
   "nav.dailyWork": "งานประจำ",
   "nav.toolsAndSetup": "เครื่องมือและการตั้งค่า",
   "nav.botSimulator": "ทดสอบบอต",

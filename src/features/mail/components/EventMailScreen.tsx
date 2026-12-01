@@ -1,3 +1,4 @@
+import { useAdminCopy } from "../../../lib/adminWorkspaceCopy";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import {
@@ -124,6 +125,7 @@ export function EventMailScreen({
   renderedEmailPreviewText,
   updateEmailTemplateValue,
 }: EventMailScreenProps) {
+  const ui = useAdminCopy();
   const panelClass = "rounded-[1.5rem] border border-slate-200 bg-slate-50 p-3.5 sm:p-4";
   const insetCardClass = "rounded-xl border border-slate-200 bg-white px-3 py-3";
   const [broadcastMessage, setBroadcastMessage] = useState("");
@@ -242,21 +244,21 @@ export function EventMailScreen({
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="flex items-center gap-2 text-lg font-semibold">
                 <Send className="h-5 w-5 text-blue-600" />
-                Event Mail
+                {ui("Event Mail")}
               </h3>
-              <HelpPopover label="Open note for Event Mail">
-                Sender identity comes from Railway environment variables. This workspace manages per-event transactional templates, readiness checks, and test sends.
+              <HelpPopover label={ui("Open note for Event Mail")}>
+                {ui("Sender identity comes from Railway environment variables. This workspace manages per-event transactional templates, readiness checks, and test sends.")}
               </HelpPopover>
               <StatusBadge tone={settings.confirmation_email_enabled === "1" ? "emerald" : "neutral"}>
-                {settings.confirmation_email_enabled === "1" ? "registration email on" : "registration email off"}
+                {settings.confirmation_email_enabled === "1" ? ui("registration email on") : ui("registration email off")}
               </StatusBadge>
               <StatusBadge tone={emailReadinessTone}>{emailReadinessLabel}</StatusBadge>
             </div>
             <StatusLine
               className="mt-1"
               items={[
-                emailStatus?.provider ? `Provider ${emailStatus.provider}` : "Provider resend",
-                eventMailDirty ? "Unsaved changes" : "All changes saved",
+                emailStatus?.provider ? `Provider ${emailStatus.provider}` : ui("Provider resend"),
+                eventMailDirty ? ui("Unsaved changes") : ui("All changes saved"),
               ]}
             />
           </div>
@@ -269,7 +271,7 @@ export function EventMailScreen({
               className="w-full text-sm sm:w-auto sm:shrink-0"
             >
               {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Mail
+              {ui("Save Mail")}
             </ActionButton>
           </div>
         </div>
@@ -296,9 +298,9 @@ export function EventMailScreen({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-semibold text-slate-900">Delivery Controls</p>
-                  <HelpPopover label="Open note for Delivery Controls">
-                    Sender, reply-to, provider, and app URL come from environment config. This card only controls per-event delivery behavior and status checks.
+                  <p className="text-sm font-semibold text-slate-900">{ui("Delivery Controls")}</p>
+                  <HelpPopover label={ui("Open note for Delivery Controls")}>
+                    {ui("Sender, reply-to, provider, and app URL come from environment config. This card only controls per-event delivery behavior and status checks.")}
                   </HelpPopover>
                   <StatusBadge tone={emailReadinessTone}>{emailReadinessLabel}</StatusBadge>
                 </div>
@@ -310,7 +312,7 @@ export function EventMailScreen({
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RefreshCw className={`h-4 w-4 ${emailStatusLoading ? "animate-spin" : ""}`} />
-                Refresh
+                {ui("Refresh")}
               </button>
             </div>
             <label className="mt-4 inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
@@ -324,44 +326,44 @@ export function EventMailScreen({
                     confirmation_email_enabled: event.target.checked ? "1" : "0",
                   })}
               />
-              Enable registration confirmation email
+              {ui("Enable registration confirmation email")}
             </label>
             <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               <div className={insetCardClass}>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Sender</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Sender")}</p>
                 <p className="mt-1 break-all text-xs text-slate-700">{emailStatus?.fromAddress || "Not set"}</p>
               </div>
               <div className={insetCardClass}>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Reply-To</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Reply-To")}</p>
                 <p className="mt-1 break-all text-xs text-slate-700">{emailStatus?.replyToAddress || "Not set"}</p>
               </div>
               <div className={insetCardClass}>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Provider</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">{ui("Provider")}</p>
                 <p className="mt-1 text-xs text-slate-700">{emailStatus?.provider || "resend"}</p>
               </div>
               <div className={insetCardClass}>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">App URL</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">{ui("App URL")}</p>
                 <p className="mt-1 break-all text-xs text-slate-700">{emailStatus?.appUrl || "Not set"}</p>
               </div>
             </div>
             {emailStatus?.errorMessage && <p className="mt-3 text-xs text-rose-600">{emailStatus.errorMessage}</p>}
             {emailStatus?.missingFields?.length ? (
               <p className="mt-2 text-[11px] text-amber-700">
-                Missing: {emailStatus.missingFields.join(", ")}
+                {ui("Missing:")} {emailStatus.missingFields.join(", ")}
               </p>
             ) : null}
           </div>
 
           <div className={panelClass}>
             <div className="flex items-center gap-2">
-              <p className="text-sm font-semibold text-slate-900">Send Test Email</p>
-              <HelpPopover label="Open note for Send Test Email">
-                Sends the currently selected mail type with the selected event&apos;s sample data and current sender configuration.
+              <p className="text-sm font-semibold text-slate-900">{ui("Send Test Email")}</p>
+              <HelpPopover label={ui("Open note for Send Test Email")}>
+                {ui("Sends the currently selected mail type with the selected event&apos;s sample data and current sender configuration.")}
               </HelpPopover>
             </div>
             <div className="mt-4 flex flex-col gap-3">
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Destination</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Destination")}</label>
                 <input
                   type="email"
                   value={emailTestAddress}
@@ -377,7 +379,7 @@ export function EventMailScreen({
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {emailTestSending ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                Send {emailTemplateDefinition.label} Test
+                {ui("Send")} {ui(emailTemplateDefinition.label)} {ui("Test")}
               </button>
             </div>
             {emailTestMessage && (
@@ -387,10 +389,10 @@ export function EventMailScreen({
             )}
             {emailStatus?.lastTestResult && (
               <div className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs text-slate-600">
-                <p className="font-semibold text-slate-800">Last test result</p>
+                <p className="font-semibold text-slate-800">{ui("Last test result")}</p>
                 <p className="mt-1">{EMAIL_TEMPLATE_DEFAULTS[emailStatus.lastTestResult.kind].label}</p>
                 <p className="mt-1 break-all">
-                  {emailStatus.lastTestResult.success ? "Sent" : "Failed"} to {emailStatus.lastTestResult.to}
+                  {emailStatus.lastTestResult.success ? ui("Sent") : ui("Failed")} {ui("to")} {emailStatus.lastTestResult.to}
                 </p>
                 <p className="mt-1">{new Date(emailStatus.lastTestResult.attemptedAt).toLocaleString()}</p>
                 {emailStatus.lastTestResult.error && (
@@ -402,14 +404,14 @@ export function EventMailScreen({
 
           <div className={`${panelClass} border-blue-200 bg-blue-50/50`}>
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold text-slate-900">Send Event Update</p>
-              <StatusBadge tone="blue">PNG ticket attached</StatusBadge>
+              <p className="text-sm font-semibold text-slate-900">{ui("Send Event Update")}</p>
+              <StatusBadge tone="blue">{ui("PNG ticket attached")}</StatusBadge>
             </div>
             <p className="mt-2 text-xs leading-5 text-slate-600">
-              Uses the saved Event Update template. Each active registration with a valid email receives a separate email with that registration&apos;s PNG ticket attached.
+              {ui("Uses the saved Event Update template. Each active registration with a valid email receives a separate email with that registration&apos;s PNG ticket attached.")}
             </p>
             <label className="mt-4 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">
-              Update message
+              {ui("Update message")}
             </label>
             <textarea
               value={broadcastMessage}
@@ -419,7 +421,7 @@ export function EventMailScreen({
                 setBroadcastResult("");
               }}
               rows={6}
-              placeholder="Write the event update to send to all eligible registrants..."
+              placeholder={ui("Write the event update to send to all eligible registrants...")}
               className="mt-1 w-full rounded-[1.25rem] border border-blue-100 bg-white px-3 py-3 text-sm leading-6 outline-none focus:ring-2 focus:ring-blue-500"
             />
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
@@ -430,7 +432,7 @@ export function EventMailScreen({
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {broadcastBusy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                Preview Recipients
+                {ui("Preview Recipients")}
               </button>
               <button
                 type="button"
@@ -446,17 +448,17 @@ export function EventMailScreen({
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {broadcastBusy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                Send to Eligible Recipients
+                {ui("Send to Eligible Recipients")}
               </button>
             </div>
             {broadcastPreview && (
               <div className="mt-3 rounded-xl border border-blue-100 bg-white px-3 py-3 text-xs text-slate-600">
-                <p className="font-semibold text-slate-800">Ready to send</p>
-                <p className="mt-1">Subject: {broadcastPreview.subject}</p>
+                <p className="font-semibold text-slate-800">{ui("Ready to send")}</p>
+                <p className="mt-1">{ui("Subject:")} {broadcastPreview.subject}</p>
                 <p className="mt-1">
-                  {broadcastPreview.eligible_recipients} eligible · {broadcastPreview.active_registrations} active · {broadcastPreview.cancelled_registrations} cancelled · {broadcastPreview.missing_email_registrations} without valid email
+                  {broadcastPreview.eligible_recipients} {ui("eligible ·")} {broadcastPreview.active_registrations} {ui("active ·")} {broadcastPreview.cancelled_registrations} {ui("cancelled ·")} {broadcastPreview.missing_email_registrations} {ui("without valid email")}
                 </p>
-                <p className="mt-1">One {broadcastPreview.attachment.format.toUpperCase()} ticket attachment per email.</p>
+                <p className="mt-1">{ui("One")} {broadcastPreview.attachment.format.toUpperCase()} {ui("ticket attachment per email.")}</p>
                 {!broadcastPreview.provider_ready && (
                   <p className="mt-1 text-rose-600">{broadcastPreview.provider_error || "Email provider is not ready."}</p>
                 )}
@@ -471,20 +473,20 @@ export function EventMailScreen({
 
           <div className={panelClass}>
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold text-slate-900">Mail Types</p>
-              <HelpPopover label="Open note for Mail Types">
+              <p className="text-sm font-semibold text-slate-900">{ui("Mail Types")}</p>
+              <HelpPopover label={ui("Open note for Mail Types")}>
                 <div className="space-y-2">
                   {EMAIL_TEMPLATE_KIND_OPTIONS.map((option) => (
                     <p key={option.kind}>
-                      <span className="font-semibold text-slate-800">{option.label}</span>
-                      <span className="block">{option.description}</span>
+                      <span className="font-semibold text-slate-800">{ui(option.label)}</span>
+                      <span className="block">{ui(option.description)}</span>
                     </p>
                   ))}
-                  <p>Default uses the built-in template. Custom means this event has its own saved subject, HTML, or text.</p>
+                  <p>{ui("Default uses the built-in template. Custom means this event has its own saved subject, HTML, or text.")}</p>
                 </div>
               </HelpPopover>
               <StatusBadge tone={emailTemplateDirty ? "amber" : "neutral"}>
-                {emailTemplateDirty ? "Template edits pending" : "Templates saved"}
+                {emailTemplateDirty ? ui("Template edits pending") : ui("Templates saved")}
               </StatusBadge>
             </div>
             <div className="mt-4 space-y-2">
@@ -511,17 +513,17 @@ export function EventMailScreen({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className={`text-sm font-semibold ${selected ? "text-blue-700" : "text-slate-900"}`}>{option.label}</p>
+                        <p className={`text-sm font-semibold ${selected ? "text-blue-700" : "text-slate-900"}`}>{ui(option.label)}</p>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${
                             custom ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
                           }`}
                         >
-                          {custom ? "custom" : "default"}
+                          {custom ? ui("custom") : ui("default")}
                         </span>
                         {dirty && (
                           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-700">
-                            edited
+                            {ui("edited")}
                           </span>
                         )}
                       </div>
@@ -538,20 +540,20 @@ export function EventMailScreen({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-semibold text-slate-900">{emailTemplateDefinition.label} Template</p>
-                  <HelpPopover label={`Open note for ${emailTemplateDefinition.label} template`}>
-                    <p>{emailTemplateDefinition.description}</p>
-                    <p className="mt-2 font-semibold text-slate-800">Supported tokens</p>
+                  <p className="text-sm font-semibold text-slate-900">{ui(emailTemplateDefinition.label)} {ui("Template")}</p>
+                  <HelpPopover label={`Open note for ${ui(emailTemplateDefinition.label)} template`}>
+                    <p>{ui(emailTemplateDefinition.description)}</p>
+                    <p className="mt-2 font-semibold text-slate-800">{ui("Supported tokens")}</p>
                     <p className="mt-1 break-words">
                       {emailTemplateDefinition.supportedTokens.map((token) => `{{${token}}}`).join(", ")}
                     </p>
-                    <p className="mt-2">Default uses the built-in template until this event saves its own subject, HTML, or text.</p>
+                    <p className="mt-2">{ui("Default uses the built-in template until this event saves its own subject, HTML, or text.")}</p>
                   </HelpPopover>
                   <StatusBadge tone={selectedEmailTemplateDirty ? "amber" : "neutral"}>
-                    {selectedEmailTemplateDirty ? "Unsaved" : "Saved"}
+                    {selectedEmailTemplateDirty ? ui("Unsaved") : ui("Saved")}
                   </StatusBadge>
                   <StatusBadge tone={selectedEmailTemplateIsCustom ? "blue" : "neutral"}>
-                    {selectedEmailTemplateIsCustom ? "custom" : "default"}
+                    {selectedEmailTemplateIsCustom ? ui("custom") : ui("default")}
                   </StatusBadge>
                 </div>
               </div>
@@ -562,13 +564,13 @@ export function EventMailScreen({
                   tone="neutral"
                   className="w-full text-sm sm:w-auto"
                 >
-                  Reset to Default
+                  {ui("Reset to Default")}
                 </ActionButton>
               </div>
             </div>
             <div className="mt-4 space-y-3 sm:space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Subject</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Subject")}</label>
                 <input
                   value={selectedEmailTemplateSubject}
                   onChange={(event) =>
@@ -588,7 +590,7 @@ export function EventMailScreen({
                   )}
               />
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Plain Text Body</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Plain Text Body")}</label>
                 <textarea
                   value={selectedEmailTemplateText}
                   onChange={(event) =>
@@ -603,9 +605,9 @@ export function EventMailScreen({
           </div>
 
           <div className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Rendered Subject</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Rendered Subject")}</p>
             <p className="mt-2 text-sm font-semibold text-slate-900">{renderedEmailPreviewSubject}</p>
-            <p className="mt-4 text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Rendered Text Preview</p>
+            <p className="mt-4 text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Rendered Text Preview")}</p>
             <pre className="mt-2 whitespace-pre-wrap break-words text-xs leading-6 text-slate-600">
               {renderedEmailPreviewText}
             </pre>

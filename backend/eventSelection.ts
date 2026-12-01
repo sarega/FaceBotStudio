@@ -1,6 +1,9 @@
+import { MESSENGER_EVENT_LABEL_MAX_LENGTH, normalizeMessengerEventLabel } from "../src/lib/messengerEventLabel";
+
 export type EventSelectionCandidate = {
   id: string;
   name: string;
+  messengerLabel?: string;
 };
 
 const CHANGE_EVENT_COMMANDS = new Set([
@@ -26,7 +29,8 @@ export function matchEventSelection(text: string, candidates: EventSelectionCand
   const normalized = normalize(text);
   const number = readEventSelectionNumber(text);
   if (number !== undefined) return candidates[number - 1];
-  const matches = candidates.filter(event => normalize(event.name) === normalized);
+  const matches = candidates.filter(event =>
+    normalize(event.name) === normalized || (event.messengerLabel && normalize(event.messengerLabel) === normalized));
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -50,8 +54,10 @@ export type EventQuickReply = { content_type: "text"; title: string; payload: st
 
 export function buildEventQuickReplies(candidates: EventSelectionCandidate[], token: string): EventQuickReply[] {
   return candidates.slice(0, 13).map((event, index) => {
-    const label = `${index + 1}. ${event.name.replace(/\s+/g, " ").trim()}`;
-    const fitted = label.length > 20 ? label.slice(0, 19).replace(/[\uD800-\uDBFF]$/, "") + "…" : label;
+    const label = event.messengerLabel || `${index + 1}. ${normalizeMessengerEventLabel(event.name)}`;
+    const fitted = label.length > MESSENGER_EVENT_LABEL_MAX_LENGTH
+      ? label.slice(0, MESSENGER_EVENT_LABEL_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
+      : label;
     return {
       content_type: "text",
       title: fitted,
@@ -135,7 +141,7 @@ const SELECTION_COPY: Record<SelectionLanguage, [string, string, string]> = {
 };
 
 export function buildEventSelectionPrompt(candidates: EventSelectionCandidate[], customerMessage = "") {
-  const choices = candidates.map((event, index) => `${index + 1}. ${event.name}`).join("\n");
+  const choices = candidates.map((event, index) => `${index + 1}. ${event.messengerLabel || event.name}`).join("\n");
   const copy = SELECTION_COPY[detectSelectionLanguage(customerMessage)];
   return [copy[0], "", choices, "", copy[1]].join("\n");
 }

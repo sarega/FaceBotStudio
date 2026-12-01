@@ -206,11 +206,11 @@ export function StatusBadge({
   return <span className={`${BADGE_BASE_CLASS} ${BADGE_TONE_CLASSES[tone]} ${className}`.trim()}>{children}</span>;
 }
 
-export function SelectionMarker({ className = "" }: { className?: string }) {
+export function SelectionMarker({ className = "", label = "Selected" }: { className?: string; label?: string }) {
   return (
     <span className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-blue-700 ${className}`.trim()}>
       <CheckCircle2 className="h-3.5 w-3.5" />
-      selected
+      {label}
     </span>
   );
 }

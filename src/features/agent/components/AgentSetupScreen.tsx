@@ -1,3 +1,4 @@
+import { useAdminCopy } from "../../../lib/adminWorkspaceCopy";
 import { motion } from "motion/react";
 import {
   Bot,
@@ -62,6 +63,7 @@ export function AgentSetupScreen({
   onCopyToClipboard,
   settingsMessage,
 }: AgentSetupScreenProps) {
+  const ui = useAdminCopy();
   return (
     <motion.div
       key="agent-setup"
@@ -79,7 +81,7 @@ export function AgentSetupScreen({
           className="whitespace-nowrap px-3 text-sm"
         >
           {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          Save Agent Setup
+          {ui("Save Agent Setup")}
         </ActionButton>
       </div>
 
@@ -89,42 +91,42 @@ export function AgentSetupScreen({
             type="button"
             onClick={onToggleAgentRuntimeCollapsed}
             className="min-w-0 flex-1 text-left"
-            aria-label={`${agentRuntimeCollapsed ? "Expand" : "Collapse"} Agent Runtime`}
+            aria-label={ui(agentRuntimeCollapsed ? "Expand Agent Runtime" : "Collapse Agent Runtime")}
           >
             <h3 className="flex items-center gap-2 text-lg font-semibold">
               <Bot className="h-5 w-5 text-violet-600" />
-              Agent Runtime
+              {ui("Agent Runtime")}
             </h3>
             {!agentRuntimeCollapsed && (
               <p className="text-sm text-slate-500">
-                Configure public chatbot options and the separate Admin Agent prompt, model, and routing.
+                {ui("Configure public chatbot options and the separate Admin Agent prompt, model, and routing.")}
               </p>
             )}
           </button>
           <CollapseIconButton
             collapsed={agentRuntimeCollapsed}
             onClick={onToggleAgentRuntimeCollapsed}
-            label="Agent Runtime"
+            label={ui("Agent Runtime")}
           />
         </div>
 
         {!agentRuntimeCollapsed && (
           <>
             <label className="block text-xs font-semibold text-slate-600">
-              โทนรายงานตรวจงาน
+              {ui("Report tone")}
               <select value={settings.admin_agent_report_tone === "concise" ? "concise" : "friendly"}
                 onChange={event => onSettingsChange({ ...settings, admin_agent_report_tone: event.target.value })}
                 disabled={!canEditSettings}
                 className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-                <option value="friendly">เป็นกันเอง</option>
-                <option value="concise">กระชับ ตรงประเด็น</option>
+                <option value="friendly">{ui("Conversational")}</option>
+                <option value="concise">{ui("Concise and direct")}</option>
               </select>
             </label>
 
             <section className="space-y-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
               <div>
-                <h4 className="text-sm font-semibold text-slate-800">Public Bot Settings · Current Event</h4>
-                <p className="text-xs text-slate-500">Controls the attendee chatbot, separate from the Admin Agent settings below.</p>
+                <h4 className="text-sm font-semibold text-slate-800">{ui("Public Bot Settings · Current Event")}</h4>
+                <p className="text-xs text-slate-500">{ui("Controls the attendee chatbot, separate from the Admin Agent settings below.")}</p>
               </div>
               <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
                 <input
@@ -135,16 +137,14 @@ export function AgentSetupScreen({
                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                 />
                 <span>
-                  <span className="block font-semibold text-slate-800">Ask for SMS reminder consent after registration</span>
+                  <span className="block font-semibold text-slate-800">{ui("Ask for SMS reminder consent after registration")}</span>
                   <span className="mt-1 block text-xs text-slate-500">
-                    OFF by default. When off, the public bot neither asks about SMS nor offers its consent tool.
-                    This option does not activate SMS delivery.
+                    {ui("OFF by default. When off, the public bot neither asks about SMS nor offers its consent tool. This option does not activate SMS delivery.")}
                   </span>
                 </span>
               </label>
               <p className="text-xs text-slate-500">
-                The editable public chatbot Organization System Prompt is in Settings → AI Settings.
-                Existing prompt text is preserved.
+                {ui("The editable public chatbot Organization System Prompt is in Settings → AI Settings. Existing prompt text is preserved.")}
               </p>
             </section>
             <div className="workspace-control-band rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
@@ -157,22 +157,22 @@ export function AgentSetupScreen({
                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                 />
                 <span>
-                  <span className="font-semibold text-slate-800">Enable Admin Agent</span>
-                  <span className="mt-0.5 block text-xs text-slate-500">Controls both in-app Agent console and external Agent endpoints.</span>
+                  <span className="font-semibold text-slate-800">{ui("Enable Admin Agent")}</span>
+                  <span className="mt-0.5 block text-xs text-slate-500">{ui("Controls both in-app Agent console and external Agent endpoints.")}</span>
                 </span>
               </label>
             </div>
 
             <div>
               <div className="mb-1 flex items-center justify-between gap-2">
-                <label className="block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Agent System Prompt (Admin)</label>
+                <label className="block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Agent System Prompt (Admin)")}</label>
                 <ActionButton
                   onClick={() => onSettingsChange({ ...settings, admin_agent_system_prompt: recommendedAdminAgentPrompt })}
                   disabled={!canEditSettings}
                   tone="neutral"
                   className="min-h-0 px-2 py-1 text-[11px]"
                 >
-                  Use Recommended
+                  {ui("Use Recommended")}
                 </ActionButton>
               </div>
               <textarea
@@ -180,18 +180,18 @@ export function AgentSetupScreen({
                 onChange={(event) => onSettingsChange({ ...settings, admin_agent_system_prompt: event.target.value })}
                 disabled={!canEditSettings}
                 className="h-28 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-violet-500"
-                placeholder="System prompt for internal admin operations (separate from attendee chat bot)"
+                placeholder={ui("System prompt for internal admin operations (separate from attendee chat bot)")}
               />
-              <p className="mt-1 text-[11px] text-slate-500">This prompt applies only to Admin Agent and does not affect the public-facing attendee bot.</p>
+              <p className="mt-1 text-[11px] text-slate-500">{ui("This prompt applies only to Admin Agent and does not affect the public-facing attendee bot.")}</p>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Agent Model</label>
-                <p className="text-sm break-all">{settings.admin_agent_model||"Inherit default"}</p><p className="text-xs text-slate-500">Settings Center → AI Management</p>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Agent Model")}</label>
+                <p className="text-sm break-all">{settings.admin_agent_model || ui("Inherit default")}</p><p className="text-xs text-slate-500">{ui("Settings Center → AI Management")}</p>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Default Event ID (External)</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Default Event ID (External)")}</label>
                 <div className="flex gap-2">
                   <input
                     value={settings.admin_agent_default_event_id}
@@ -206,15 +206,15 @@ export function AgentSetupScreen({
                     tone="neutral"
                     className="shrink-0 px-2.5 text-[11px]"
                   >
-                    Use Current
+                    {ui("Use Current")}
                   </ActionButton>
                 </div>
               </div>
             </div>
 
             <section className="space-y-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
-              <h4 className="text-sm font-semibold text-slate-800">Autonomous Admin Agent · Telegram</h4>
-              <p className="text-xs text-slate-500">Background reports require Admin Agent, Telegram, authorized chat IDs, and Redis on the worker. Read-only checks cannot change registrations or events.</p>
+              <h4 className="text-sm font-semibold text-slate-800">{ui("Autonomous Admin Agent · Telegram")}</h4>
+              <p className="text-xs text-slate-500">{ui("Background reports require Admin Agent, Telegram, authorized chat IDs, and Redis on the worker. Read-only checks cannot change registrations or events.")}</p>
               {([
                 ["admin_agent_autonomous_enabled", "Enable Autonomous Agent"],
                 ["admin_agent_daily_report_enabled", "Daily Event Summary"],
@@ -226,22 +226,22 @@ export function AgentSetupScreen({
                     onChange={(event) => onSettingsChange({ ...settings, [key]: event.target.checked ? "1" : "0" })}
                     disabled={!canEditSettings || (key !== "admin_agent_autonomous_enabled" && settings.admin_agent_autonomous_enabled !== "1")}
                     className="h-4 w-4 rounded border border-slate-300 text-violet-600 focus:ring-violet-500" />
-                  <span>{label}</span>
+                  <span>{ui(label)}</span>
                 </label>
               ))}
               <label className="flex flex-wrap items-center gap-3 text-sm">
-                Daily report time (Asia/Bangkok)
+                {ui("Daily report time (Asia/Bangkok)")}
                 <input type="time" value={settings.admin_agent_daily_report_time || "08:00"}
                   onChange={(event) => onSettingsChange({ ...settings, admin_agent_daily_report_time: event.target.value })}
                   disabled={!canEditSettings || settings.admin_agent_autonomous_enabled !== "1"}
                   className="rounded-lg border border-slate-200 bg-white px-2 py-1" />
               </label>
-              <p className="text-xs text-slate-500">Default 08:00 Bangkok. Sends to existing Admin Agent Telegram allowed chat IDs. Analysis uses stored event, notification and audit records, not server infrastructure monitoring.</p>
+              <p className="text-xs text-slate-500">{ui("Default 08:00 Bangkok. Sends to existing Admin Agent Telegram allowed chat IDs. Analysis uses stored event, notification and audit records, not server infrastructure monitoring.")}</p>
             </section>
 
             <details className="workspace-disclosure rounded-xl border border-slate-200 bg-slate-50">
               <summary className="cursor-pointer list-none px-3 py-2.5 text-sm font-semibold text-slate-800">
-                Advanced Action Policy
+                {ui("Advanced Action Policy")}
               </summary>
               <div className="space-y-2 border-t border-slate-200 px-3 py-3 text-sm">
                 <label className="flex items-start gap-2">
@@ -252,7 +252,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Event Read</span> <span className="text-xs text-slate-500">find_event, event overview</span></span>
+                  <span><span className="font-medium">{ui("Event Read")}</span> <span className="text-xs text-slate-500">{ui("find_event, event overview")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -262,7 +262,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Event Setup Write</span> <span className="text-xs text-slate-500">create event + set detail/rules</span></span>
+                  <span><span className="font-medium">{ui("Event Setup Write")}</span> <span className="text-xs text-slate-500">{ui("create event + set detail/rules")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -272,7 +272,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Event Status Write</span> <span className="text-xs text-slate-500">set pending/active/inactive/cancelled/archived</span></span>
+                  <span><span className="font-medium">{ui("Event Status Write")}</span> <span className="text-xs text-slate-500">{ui("set pending/active/inactive/cancelled/archived")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -282,7 +282,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Event Context Write</span> <span className="text-xs text-slate-500">update context knowledge</span></span>
+                  <span><span className="font-medium">{ui("Event Context Write")}</span> <span className="text-xs text-slate-500">{ui("update context knowledge")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -292,7 +292,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Outreach Setup</span> <span className="text-xs text-slate-500">create campaign, targets, and Press Kit records — never sends messages</span></span>
+                  <span><span className="font-medium">{ui("Outreach Setup")}</span> <span className="text-xs text-slate-500">{ui("create campaign, targets, and Press Kit records — never sends messages")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -302,7 +302,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Registration Read</span> <span className="text-xs text-slate-500">find/list/count/timeline</span></span>
+                  <span><span className="font-medium">{ui("Registration Read")}</span> <span className="text-xs text-slate-500">{ui("find/list/count/timeline")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -312,7 +312,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Registration Write</span> <span className="text-xs text-slate-500">set status, resend ticket/email</span></span>
+                  <span><span className="font-medium">{ui("Registration Write")}</span> <span className="text-xs text-slate-500">{ui("set status, resend ticket/email")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -322,7 +322,7 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Messaging Actions</span> <span className="text-xs text-slate-500">send message, retry bot</span></span>
+                  <span><span className="font-medium">{ui("Messaging Actions")}</span> <span className="text-xs text-slate-500">{ui("send message, retry bot")}</span></span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input
@@ -332,14 +332,14 @@ export function AgentSetupScreen({
                     disabled={!canEditSettings}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
-                  <span><span className="font-medium">Search Whole System</span> <span className="text-xs text-slate-500">allow cross-event search/override</span></span>
+                  <span><span className="font-medium">{ui("Search Whole System")}</span> <span className="text-xs text-slate-500">{ui("allow cross-event search/override")}</span></span>
                 </label>
               </div>
             </details>
 
             <details className="workspace-disclosure rounded-xl border border-slate-200 bg-slate-50">
               <summary className="cursor-pointer list-none px-3 py-2.5 text-sm font-semibold text-slate-800">
-                Notification Automation
+                {ui("Notification Automation")}
               </summary>
               <div className="space-y-3 border-t border-slate-200 px-3 py-3 text-sm">
                 <label className="flex items-start gap-2">
@@ -351,8 +351,8 @@ export function AgentSetupScreen({
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
                   <span>
-                    <span className="font-medium">Enable Auto Notifications</span>
-                    <span className="text-xs text-slate-500">Send registration activity and public chat attention alerts to admin automatically.</span>
+                    <span className="font-medium">{ui("Enable Auto Notifications")}</span>
+                    <span className="text-xs text-slate-500">{ui("Send registration activity and public chat attention alerts to admin automatically.")}</span>
                   </span>
                 </label>
 
@@ -367,8 +367,8 @@ export function AgentSetupScreen({
                         className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                       />
                       <span>
-                        <span className="font-medium">Desktop Notifications (This Browser)</span>
-                        <span className="text-xs text-slate-500">Show native browser notifications from registration changes and public chat attention signals.</span>
+                        <span className="font-medium">{ui("Desktop Notifications (This Browser)")}</span>
+                        <span className="text-xs text-slate-500">{ui("Show native browser notifications from registration changes and public chat attention signals.")}</span>
                       </span>
                     </label>
                     <ActionButton
@@ -377,7 +377,7 @@ export function AgentSetupScreen({
                       tone="neutral"
                       className="px-2.5 py-1.5 text-xs"
                     >
-                      Request Permission
+                      {ui("Request Permission")}
                     </ActionButton>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -392,7 +392,7 @@ export function AgentSetupScreen({
                     >
                       {desktopNotifyPermissionLabel}
                     </StatusBadge>
-                    <span className="text-[11px] text-slate-500">Requires browser permission and an active web session.</span>
+                    <span className="text-[11px] text-slate-500">{ui("Requires browser permission and an active web session.")}</span>
                   </div>
                 </div>
 
@@ -405,8 +405,8 @@ export function AgentSetupScreen({
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
                   <span>
-                    <span className="font-medium">Notify On New Registration</span>
-                    <span className="text-xs text-slate-500">Trigger when a new attendee is created.</span>
+                    <span className="font-medium">{ui("Notify On New Registration")}</span>
+                    <span className="text-xs text-slate-500">{ui("Trigger when a new attendee is created.")}</span>
                   </span>
                 </label>
 
@@ -419,26 +419,26 @@ export function AgentSetupScreen({
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                   />
                   <span>
-                    <span className="font-medium">Notify On Status Changes</span>
-                    <span className="text-xs text-slate-500">Trigger when status changes (registered/cancelled/checked-in).</span>
+                    <span className="font-medium">{ui("Notify On Status Changes")}</span>
+                    <span className="text-xs text-slate-500">{ui("Trigger when status changes (registered/cancelled/checked-in).")}</span>
                   </span>
                 </label>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Notification Scope</label>
+                    <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Notification Scope")}</label>
                     <select
                       value={settings.admin_agent_notification_scope}
                       onChange={(event) => onSettingsChange({ ...settings, admin_agent_notification_scope: event.target.value === "event" ? "event" : "all" })}
                       disabled={!canEditSettings || settings.admin_agent_notification_enabled !== "1"}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-violet-500"
                     >
-                      <option value="all">All Events</option>
-                      <option value="event">One Event Only</option>
+                      <option value="all">{ui("All Events")}</option>
+                      <option value="event">{ui("One Event Only")}</option>
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Target Event ID</label>
+                    <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Target Event ID")}</label>
                     <div className="flex gap-2">
                       <input
                         value={settings.admin_agent_notification_event_id}
@@ -458,20 +458,20 @@ export function AgentSetupScreen({
                         tone="neutral"
                         className="shrink-0 px-2.5 text-[11px]"
                       >
-                        Use Current
+                        {ui("Use Current")}
                       </ActionButton>
                     </div>
                   </div>
                 </div>
 
                 <p className="text-xs text-slate-500">
-                  Delivery channel uses Admin Agent Telegram Bot + Allowed Chat IDs. If Telegram access is disabled or no chat IDs are configured, notifications will be skipped.
+                  {ui("Delivery channel uses Admin Agent Telegram Bot + Allowed Chat IDs. If Telegram access is disabled or no chat IDs are configured, notifications will be skipped.")}
                 </p>
               </div>
             </details>
 
             {!canEditSettings && (
-              <p className="text-xs text-amber-600">Only owner/admin can change Agent settings. Operator can still run commands.</p>
+              <p className="text-xs text-amber-600">{ui("Only owner/admin can change Agent settings. Operator can still run commands.")}</p>
             )}
           </>
         )}
@@ -483,41 +483,41 @@ export function AgentSetupScreen({
             type="button"
             onClick={onToggleAgentExternalChannelCollapsed}
             className="min-w-0 flex-1 text-left"
-            aria-label={`${agentExternalChannelCollapsed ? "Expand" : "Collapse"} External Agent Channel`}
+            aria-label={ui(agentExternalChannelCollapsed ? "Expand External Agent Channel" : "Collapse External Agent Channel")}
           >
             <h3 className="flex items-center gap-2 text-lg font-semibold">
               <Link2 className="h-5 w-5 text-violet-600" />
-              External Agent Channel (Telegram)
+              {ui("External Agent Channel (Telegram)")}
             </h3>
             {!agentExternalChannelCollapsed && (
               <p className="text-sm text-slate-500">
-                Dedicated Telegram webhook for Admin Agent commands, separate from event chat channels.
+                {ui("Dedicated Telegram webhook for Admin Agent commands, separate from event chat channels.")}
               </p>
             )}
           </button>
           <div className="flex items-center gap-2">
             {!agentExternalChannelCollapsed && (
-              <HelpPopover label="Open note for Admin Agent Telegram setup">
-                <p className="font-semibold text-slate-700">Telegram setup (step by step)</p>
+              <HelpPopover label={ui("Open note for Admin Agent Telegram setup")}>
+                <p className="font-semibold text-slate-700">{ui("Telegram setup (step by step)")}</p>
                 <ol className="mt-2 list-decimal space-y-1 pl-4">
-                  <li>Create a bot with BotFather and copy the bot token.</li>
-                  <li>Turn on Enable Telegram Access, then click Save Agent Setup.</li>
-                  <li>Click Copy setWebhook and open the URL to register the webhook.</li>
-                  <li>Open Telegram and send <code>/myid</code> to the bot to get the numeric <code>chat_id</code>.</li>
-                  <li>Paste that <code>chat_id</code> into Allowed Chat IDs, one ID per line.</li>
+                  <li>{ui("Create a bot with BotFather and copy the bot token.")}</li>
+                  <li>{ui("Turn on Enable Telegram Access, then click Save Agent Setup.")}</li>
+                  <li>{ui("Click Copy setWebhook and open the URL to register the webhook.")}</li>
+                  <li>{ui("Open Telegram and send")} <code>/myid</code> {ui("to the bot to get the numeric")} <code>chat_id</code>.</li>
+                  <li>{ui("Paste that")} <code>chat_id</code> {ui("into Allowed Chat IDs, one ID per line.")}</li>
                 </ol>
                 <p className="mt-2 text-[11px] text-slate-500">
-                  Important: Allowed Chat IDs must use numeric user or group chat IDs, not a bot name or username such as <code>@fb_bot</code>.
+                  {ui("Important: Allowed Chat IDs must use numeric user or group chat IDs, not a bot name or username such as")} <code>@fb_bot</code>.
                 </p>
                 <p className="mt-2 text-[11px] text-slate-500">
-                  Webhook Secret Token is optional for extra security. If you use it, set the same value in both the app and the setWebhook request.
+                  {ui("Webhook Secret Token is optional for extra security. If you use it, set the same value in both the app and the setWebhook request.")}
                 </p>
               </HelpPopover>
             )}
             <CollapseIconButton
               collapsed={agentExternalChannelCollapsed}
               onClick={onToggleAgentExternalChannelCollapsed}
-              label="External Agent Channel"
+              label={ui("External Agent Channel")}
             />
           </div>
         </div>
@@ -533,14 +533,14 @@ export function AgentSetupScreen({
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
               />
               <span>
-                <span className="font-semibold text-slate-800">Enable Telegram Access</span>
-                <span className="mt-0.5 block text-xs text-slate-500">When enabled, incoming Telegram updates can run Admin Agent commands.</span>
+                <span className="font-semibold text-slate-800">{ui("Enable Telegram Access")}</span>
+                <span className="mt-0.5 block text-xs text-slate-500">{ui("When enabled, incoming Telegram updates can run Admin Agent commands.")}</span>
               </span>
             </label>
 
             <div className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Telegram Bot Token</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Telegram Bot Token")}</label>
                 <input
                   type="password"
                   value={settings.admin_agent_telegram_bot_token}
@@ -551,33 +551,33 @@ export function AgentSetupScreen({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Webhook Secret Token</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Webhook Secret Token")}</label>
                 <input
                   type="password"
                   value={settings.admin_agent_telegram_webhook_secret}
                   onChange={(event) => onSettingsChange({ ...settings, admin_agent_telegram_webhook_secret: event.target.value })}
                   disabled={!canEditSettings}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-violet-500"
-                  placeholder="Set same value in Telegram setWebhook secret_token"
+                  placeholder={ui("Set same value in Telegram setWebhook secret_token")}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Allowed Chat IDs</label>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Allowed Chat IDs")}</label>
                 <textarea
                   value={settings.admin_agent_telegram_allowed_chat_ids}
                   onChange={(event) => onSettingsChange({ ...settings, admin_agent_telegram_allowed_chat_ids: event.target.value })}
                   disabled={!canEditSettings}
                   className="h-20 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:ring-2 focus:ring-violet-500"
-                  placeholder="Numeric chat_id only, one per line (e.g. 123456789 or -100...). Leave blank = allow all."
+                  placeholder={ui("Numeric chat_id only, one per line (e.g. 123456789 or -100...). Leave blank = allow all.")}
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Use your own chat_id (not bot name/username). Send <code>/myid</code> to the bot to see it.
+                  {ui("Use your own chat_id (not bot name/username). Send")} <code>/myid</code> {ui("to the bot to see it.")}
                 </p>
               </div>
             </div>
 
             <div className="workspace-control-band space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">Telegram Webhook URL</p>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Telegram Webhook URL")}</p>
               <code className="block break-all text-xs text-slate-700">{adminAgentTelegramWebhookUrl}</code>
               <div className="flex flex-wrap gap-2">
                 <ActionButton
@@ -586,7 +586,7 @@ export function AgentSetupScreen({
                   className="min-h-0 px-2.5 py-1.5 text-xs"
                 >
                   <Copy className="h-3.5 w-3.5" />
-                  Copy URL
+                  {ui("Copy URL")}
                 </ActionButton>
                 <ActionButton
                   onClick={() => void onCopyToClipboard(adminAgentTelegramSetWebhookUrl)}
@@ -595,7 +595,7 @@ export function AgentSetupScreen({
                   className="min-h-0 px-2.5 py-1.5 text-xs"
                 >
                   <Copy className="h-3.5 w-3.5" />
-                  Copy setWebhook
+                  {ui("Copy setWebhook")}
                 </ActionButton>
               </div>
               {adminAgentTelegramSetWebhookUrl && (
@@ -608,7 +608,7 @@ export function AgentSetupScreen({
 
       {settingsMessage && (
         <p className={`text-xs ${settingsMessage.toLowerCase().includes("failed") || settingsMessage.toLowerCase().includes("error") ? "text-rose-600" : "text-emerald-600"}`}>
-          {settingsMessage}
+          {ui(settingsMessage)}
         </p>
       )}
     </motion.div>

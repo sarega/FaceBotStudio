@@ -204,6 +204,7 @@ import {
   sanitizeProtectedPromoCodes,
 } from "./backend/promoGate";
 import { filterRowsAfterContextUpdate } from "./backend/conversationMemory";
+import { MESSENGER_EVENT_LABEL_MAX_LENGTH, normalizeMessengerEventLabel } from "./src/lib/messengerEventLabel";
 import {
   buildEventSelectedMessage,
   buildEventQuickReplies,
@@ -2680,6 +2681,15 @@ function normalizeSettingsMutationPayload(source: Record<string, unknown>) {
     }
     if (key === "event_content_language" && normalizedValue && !normalizeLocale(normalizedValue)) {
       issues.push({field:key,message:"Invalid source language"});continue;
+    }
+    if (key === "event_messenger_label") {
+      const label = normalizeMessengerEventLabel(normalizedValue);
+      if (label.length > MESSENGER_EVENT_LABEL_MAX_LENGTH) {
+        issues.push({ field: key, message: `Messenger button label must be at most ${MESSENGER_EVENT_LABEL_MAX_LENGTH} characters` });
+      } else {
+        entries[key] = label;
+      }
+      continue;
     }
     if (key === "event_schedule_json" && normalizedValue) {
       const schedule = parseEventSchedule(normalizedValue);
@@ -5578,8 +5588,16 @@ async function resolveFacebookEventForSender(
   const channel = routing.channel;
   if (!channel || routing.activeCandidateIds.length === 0) return {};
   const candidates = (await Promise.all(
-    routing.activeCandidateIds.map((eventId) => appDb.getEventById(eventId)),
-  )).filter(Boolean).map((event) => ({ id: event!.id, name: event!.name }));
+    routing.activeCandidateIds.map(async (eventId) => {
+      const [event, label] = await Promise.all([
+        appDb.getEventById(eventId),
+        routing.activeCandidateIds.length > 1 ? appDb.getSettingValue("event_messenger_label", eventId) : undefined,
+      ]);
+      return event?.effective_status === "active"
+        ? { id: event.id, name: event.name, messengerLabel: normalizeMessengerEventLabel(label ?? "") }
+        : null;
+    }),
+  )).filter(event => event !== null);
 
   if (!candidates.length) return {};
   const stored = await appDb.getChannelSenderEventSelection(channel.id, senderId);

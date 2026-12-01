@@ -1,3 +1,4 @@
+import { useAdminCopy } from "../../lib/adminWorkspaceCopy";
 import { Activity } from "lucide-react";
 
 import { ActionButton, CompactStatRow, StatusLine } from "../shared/AppUi";
@@ -21,6 +22,7 @@ export function WorkspaceInsightsDock({
   activeLlmModel,
   eventTokens,
 }: WorkspaceInsightsDockProps) {
+  const ui = useAdminCopy();
   if (!visible) return null;
 
   return (
@@ -28,13 +30,13 @@ export function WorkspaceInsightsDock({
       <div className="pointer-events-auto flex items-end gap-2">
         {open && (
           <div className="app-floating-status w-[min(30rem,calc(100vw-10rem))] rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_20px_50px_rgba(15,23,42,0.12)] backdrop-blur">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Workspace Insights</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{ui("Workspace Insights")}</p>
             <StatusLine
               className="mt-1"
               items={[
                 selectedEventStatusLabel,
-                hasAnyUnsavedSettings ? "Unsaved changes" : "Saved",
-                <>Model {activeLlmModel}</>,
+                hasAnyUnsavedSettings ? ui("Unsaved changes") : ui("Saved"),
+                <>{ui("Model")} {activeLlmModel}</>,
               ]}
             />
             <CompactStatRow
@@ -51,7 +53,7 @@ export function WorkspaceInsightsDock({
           className="h-11 rounded-2xl px-3 text-sm"
         >
           <Activity className="h-4 w-4" />
-          {open ? "Hide Insights" : "Insights"}
+          {open ? ui("Hide Insights") : ui("Insights")}
         </ActionButton>
       </div>
     </div>
