@@ -1267,6 +1267,7 @@ export class SqliteAppDatabase implements AppDatabase {
     this.ensureColumn("facebook_pages", "page_access_token", "TEXT");
     this.ensureColumn("channel_accounts", "organizer_id", "TEXT");
     this.ensureColumn("channel_accounts", "config_json", "TEXT NOT NULL DEFAULT '{}'");
+    this.ensureColumn("channel_sender_event_selections", "menu_json", "TEXT");
     this.ensureColumn("event_documents", "source_url", "TEXT");
     this.ensureColumn("event_documents", "content_hash", "TEXT");
     this.ensureColumn("outreach_targets", "last_replied_at", "DATETIME");
@@ -4403,12 +4404,12 @@ export class SqliteAppDatabase implements AppDatabase {
 
   async getChannelSenderEventSelection(channelId: string, senderId: string) {
     const row = this.db.prepare(
-      "SELECT event_id FROM channel_sender_event_selections WHERE channel_id = ? AND sender_id = ? LIMIT 1",
-    ).get(String(channelId || "").trim(), String(senderId || "").trim()) as { event_id?: string } | undefined;
-    return row?.event_id;
+      "SELECT event_id, menu_json FROM channel_sender_event_selections WHERE channel_id = ? AND sender_id = ? LIMIT 1",
+    ).get(String(channelId || "").trim(), String(senderId || "").trim()) as { event_id: string; menu_json: string | null } | undefined;
+    return row;
   }
 
-  async setChannelSenderEventSelection(channelId: string, senderId: string, eventId?: string) {
+  async setChannelSenderEventSelection(channelId: string, senderId: string, eventId?: string, menuJson?: string) {
     const normalizedChannelId = String(channelId || "").trim();
     const normalizedSenderId = String(senderId || "").trim();
     const normalizedEventId = String(eventId || "").trim();
@@ -4418,11 +4419,11 @@ export class SqliteAppDatabase implements AppDatabase {
       return;
     }
     this.db.prepare(
-      `INSERT INTO channel_sender_event_selections (channel_id, sender_id, event_id, updated_at)
-       VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+      `INSERT INTO channel_sender_event_selections (channel_id, sender_id, event_id, menu_json, updated_at)
+       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
        ON CONFLICT(channel_id, sender_id) DO UPDATE
-       SET event_id = excluded.event_id, updated_at = CURRENT_TIMESTAMP`,
-    ).run(normalizedChannelId, normalizedSenderId, normalizedEventId);
+       SET event_id = excluded.event_id, menu_json = excluded.menu_json, updated_at = CURRENT_TIMESTAMP`,
+    ).run(normalizedChannelId, normalizedSenderId, normalizedEventId, menuJson ?? null);
   }
 
   async resolveEventIdForChannel(platform: ChannelPlatform, externalId: string) {

@@ -2,6 +2,36 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { SqliteAppDatabase } from "./sqliteAdapter";
+import { resolveEventMenuTurn } from "../eventSelection";
+
+test("Messenger persists pending options per sender and replaces them with the selected event", async () => {
+  const db = new SqliteAppDatabase(":memory:");
+  try {
+    await db.initialize();
+    const center = await db.createEvent({ name: "สมาธิที่เซ็นเตอร์", organizer_id: "org_default" });
+    const pranburi = await db.createEvent({ name: "สมาธิที่ปราณบุรี", organizer_id: "org_default" });
+    const channel = await db.upsertChannelAccount({
+      platform: "facebook", external_id: "test-page", display_name: "Messenger",
+      organizer_id: "org_default", event_id: center.id, is_active: true,
+    });
+    await db.assignChannelAccount(channel.id, pranburi.id);
+    const candidates = [center, pranburi].map(({ id, name }) => ({ id, name }));
+    const request = "ขอลงทะเบียนค่ะ";
+    await db.setChannelSenderEventSelection(channel.id, "customer-a", center.id, JSON.stringify({
+      eventIds: candidates.map(({ id }) => id), request, expiresAt: Date.now() + 60_000,
+    }));
+    assert.equal(await db.getChannelSenderEventSelection(channel.id, "customer-b"), undefined);
+    const menu = await db.getChannelSenderEventSelection(channel.id, "customer-a");
+    assert.deepEqual(resolveEventMenuTurn("2", candidates, menu), { kind: "chosen", event: candidates[1], request });
+
+    await db.setChannelSenderEventSelection(channel.id, "customer-a", pranburi.id);
+    const chosen = await db.getChannelSenderEventSelection(channel.id, "customer-a");
+    assert.deepEqual(chosen, { event_id: pranburi.id, menu_json: null });
+    assert.deepEqual(resolveEventMenuTurn("ไปสองคนค่ะ", candidates, chosen), { kind: "continue", eventId: pranburi.id });
+  } finally {
+    await db.close();
+  }
+});
 
 test("event-scoped accounts keep only explicit Event assignments", async () => {
   const db = new SqliteAppDatabase(":memory:");
