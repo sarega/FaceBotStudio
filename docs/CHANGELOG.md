@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.46 - 2026-12-02
+
+- Remember Messenger event choices per customer and page. Numbered replies and quick replies use the displayed menu and resume the original question.
+- Keep the selected event when a follow-up matches multiple events. Customers can use Change event to reopen the menu.
+- Keep the bot's latest question available for follow-up replies and continue registration when the customer supplies the requested details.
+- Add Thai and English admin copy, improve event translation publishing, and show payment deadlines in booking views.
+
 ## 0.11.45 - 2026-11-30
 
 - Reduce background polling and defer loading admin screens until needed.

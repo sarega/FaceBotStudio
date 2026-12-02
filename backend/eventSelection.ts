@@ -168,7 +168,7 @@ export function resolveEventMenuTurn(
     return { kind: "chosen", event: matches[0], request: asks ? text.slice(0, 8000) : menu?.request ?? "" } as const;
   }
   const needsEvent = asks || matches.length > 1 || number !== undefined;
-  if (selected && matches.length === 0 && !(needsEvent && number === undefined && /(?:งานไหน|งานอะไร|มีงาน|which event|what events?)/i.test(text))) {
+  if (selected && !(matches.length === 0 && needsEvent && number === undefined && /(?:งานไหน|งานอะไร|มีงาน|which event|what events?)/i.test(text))) {
     return { kind: "continue", eventId: selected.id } as const;
   }
   if (!needsEvent) return { kind: "general" } as const;

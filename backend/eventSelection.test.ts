@@ -85,6 +85,7 @@ test("Messenger answers general openings and routes distinctive Thai place names
   assert.deepEqual(resolveEventMenuTurn(question, candidates, pending), { kind: "chosen", event: candidates[1], request: question });
   assert.deepEqual(resolveEventMenuTurn("กรุงเทพหรือปทุมบุรี", candidates, pending), { kind: "clarify", request });
   const selected = { event_id: "pathum", menu_json: null };
+  assert.deepEqual(resolveEventMenuTurn("กรุงเทพหรือปทุมบุรี", candidates, selected), { kind: "continue", eventId: "pathum" });
   assert.deepEqual(resolveEventMenuTurn("เดินทางยังไงคะ", candidates, selected), { kind: "continue", eventId: "pathum" });
   assert.deepEqual(resolveEventMenuTurn("ฉันชื่อ สมชาย กรุงเทพ", candidates, selected), { kind: "continue", eventId: "pathum" });
 });
