@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.48 - 2026-12-03
+
+- Show customers the total scanned from their uploaded slips, compare it with the amount due, and explain what to do if the amounts differ. Payment verification stays with the organizer.
+
 ## 0.11.47 - 2026-12-03
 
 - Change a participant’s room and price while their first payment slip awaits review. Confirm the previous and revised booking totals and review the original slip against the revised total.

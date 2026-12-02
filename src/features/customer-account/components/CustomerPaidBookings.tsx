@@ -80,11 +80,29 @@ function PreferenceInput({ locale, field, initial, path, attendeeId, onSaved }: 
   </form>;
 }
 
-type Detail = { attendee_phones_editable?: boolean; payment_notice?: string | null; balance_due_minor?: number; pending_proofs?: number; registrant_name?: string; registrant_email?: string; registrant_phone?: string; preferences_close_at?: string | null; registration_answers?: PaidSeminarAnswer[];  preference_fields?: PreferenceField[]; preference_answers?: Record<string, string>; status: string; total_due_minor: number; due_at: string; version: number; payment_state: string; payment_mode: "promptpay" | "external_manual";
+type Detail = { attendee_phones_editable?: boolean; payment_notice?: string | null; balance_due_minor?: number; pending_proofs?: number; slip_scan?: { pending: boolean; total_minor: number | null } | null; registrant_name?: string; registrant_email?: string; registrant_phone?: string; preferences_close_at?: string | null; registration_answers?: PaidSeminarAnswer[];  preference_fields?: PreferenceField[]; preference_answers?: Record<string, string>; status: string; total_due_minor: number; due_at: string; version: number; payment_state: string; payment_mode: "promptpay" | "external_manual";
   coupon?: { code: string; subtotal_minor: number; discount_minor: number } | null; attendees: { id: string; room_is_default?: boolean; email?: string; phone?: string; registration_answers?: PaidSeminarAnswer[]; preference_answers?: Record<string, string>; first_name: string; last_name: string; category_label: string; unit_minor: number; base_minor?: number; accommodation_discount_minor?: number }[] };
 type Page = { bookings: Booking[]; next_offset: number | null };
 const baht = (minor: number, locale: CustomerLocale) =>
   new Intl.NumberFormat(locale === "th" ? "th-TH" : "en-GB", { style: "currency", currency: "THB" }).format(minor / 100);
+function SlipScanResult({ detail, locale }: { detail: Detail; locale: CustomerLocale }) {
+  const scan = detail.slip_scan;
+  if (!scan) return null;
+  const t = (th: string, en: string) => locale === "th" ? th : en;
+  const due = detail.status === "confirmed" ? (detail.balance_due_minor ?? 0) : detail.total_due_minor;
+  if (scan.pending) return <p role="status">{t("กำลังอ่านยอดจากสลิป ระบบจะแสดงผลเมื่อสแกนเสร็จ", "Reading your slips. The result will appear when scanning finishes.")}</p>;
+  if (scan.total_minor === null) return <p role="status">{t("อ่านยอดจากสลิปได้ไม่ครบ ผู้จัดงานจะตรวจจากหลักฐานที่ส่งมา", "Some slip amounts could not be read. The organizer will review the submitted evidence.")}</p>;
+  const difference = scan.total_minor - due;
+  return <div role="status" className="space-y-1 rounded-lg border border-slate-200 p-3">
+    <p className="font-semibold">{t("ยอดรวมที่อ่านจากสลิป", "Total read from slips")} {baht(scan.total_minor, locale)}</p>
+    {due > 0 && <>
+      <p>{t("ยอดที่ต้องชำระ", "Amount due")} {baht(due, locale)} · {difference === 0 ? t("ยอดตรง", "Amounts match")
+        : difference < 0 ? t("ต่ำกว่ายอดใบจอง", "Below the amount due") : t("สูงกว่ายอดใบจอง", "Above the amount due")} {difference !== 0 && baht(Math.abs(difference), locale)}</p>
+      {difference !== 0 && <p>{t("หากประเภทห้องหรือราคาในใบจองผิด ให้แจ้งผู้จัดงานพร้อมเลขใบจองก่อนโอนเพิ่ม หากมีสลิปอีกใบที่ยังไม่ได้ส่ง ให้แนบเพิ่มด้านล่าง", "If the room or price is wrong, contact the organizer with your booking reference before paying more. If you have another slip, attach it below.")}</p>}
+    </>}
+    <p className="text-sm">{t("ผู้จัดงานได้รับสลิปแล้วและจะยืนยันยอดโอนจริง", "The organizer has your slips and will verify the actual transfer.")}</p>
+  </div>;
+}
 function BookingAttendees({names,locale,reference,amount,upload=false}:{names:string[];locale:CustomerLocale;reference?:string;amount?:number;upload?:boolean}) {
   const t=(th:string,en:string)=>locale==="th"?th:en;
   return <section className="rounded-lg border border-slate-300 bg-slate-50 p-3 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
@@ -223,6 +241,32 @@ export function CustomerPaidBookings({ locale = "th", overview = false, tickets 
     }).catch(() => { if (!request.signal.aborted) setError(["โหลดรายละเอียดการจองไม่สำเร็จ", "Could not load booking details."]); });
     return () => request.abort();
   }, [selected]);
+  const scanPending = detail?.slip_scan?.pending;
+  const detailVersion = detail?.version;
+  useEffect(() => {
+    if (!selected || !scanPending) return;
+    const request = new AbortController();
+    const stopAt = Date.now() + 120_000;
+    let timer: ReturnType<typeof setTimeout>;
+    const refreshScan = async () => {
+      try {
+        const result = await customerApi<Detail>(`/api/customer/paid-bookings/${encodeURIComponent(selected.event_id)}/${encodeURIComponent(selected.id)}`, { signal: request.signal });
+        if (request.signal.aborted) return;
+        setDetail(current => current && result.version >= current.version ? result : current);
+        if (!result.slip_scan?.pending) return;
+      } catch {
+        if (request.signal.aborted) return;
+      }
+      if (Date.now() >= stopAt) {
+        setDetail(current => current?.slip_scan?.pending
+          ? { ...current, slip_scan: { pending: false, total_minor: null } } : current);
+        return;
+      }
+      timer = setTimeout(refreshScan, 4000);
+    };
+    timer = setTimeout(refreshScan, 3000);
+    return () => { request.abort(); clearTimeout(timer); };
+  }, [selected, scanPending, detailVersion]);
   useEffect(() => setCancelTarget(undefined), [selected?.id]);
 
   function showSavedAnswer(key: EditableSeminarKey, value: string, attendeeId?: string) {
@@ -486,6 +530,8 @@ export function CustomerPaidBookings({ locale = "th", overview = false, tickets 
                 <PaidProofForm locale={locale} key={booking.id} path={"/api/customer/paid-bookings/" + encodeURIComponent(booking.event_id) + "/" + encodeURIComponent(booking.id)}
                   paymentMode={detail.payment_mode} submitRequest={customerApi} version={detail.version} onSubmitted={() => {
                     const updated = { ...booking, status: "verification_pending", payment_status: "proof_submitted" };
+                    revealSlip.current = true;
+                    didScrollToInvoice.current = false;
                     setDetail(undefined);setSelected(updated);
                     setPage((current) => current && { ...current, bookings: current.bookings.map((row) => row.id === booking.id ? updated : row) });
                     onPaymentChanged?.();
@@ -500,6 +546,7 @@ export function CustomerPaidBookings({ locale = "th", overview = false, tickets 
                 <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                 {t(`ส่งสลิปแล้ว ${detail.pending_proofs} ใบ รอผู้จัดงานตรวจ`, `${detail.pending_proofs} slip(s) submitted for review`)}
               </p>}
+              <SlipScanResult detail={detail} locale={locale} />
               {!!detail.balance_due_minor && <>
                 <p className="font-bold">{t("ยอดที่ต้องชำระเพิ่ม", "Additional amount due")} · {baht(detail.balance_due_minor, locale)}</p>
                 {detail.payment_notice && <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-2">
@@ -517,7 +564,13 @@ export function CustomerPaidBookings({ locale = "th", overview = false, tickets 
                   <BookingAttendees upload names={detail.attendees.map(a=>[a.first_name,a.last_name].filter(Boolean).join(" ").trim())} locale={locale} reference={booking.reference} amount={detail.balance_due_minor||detail.total_due_minor}/>
                   <PaidProofForm locale={locale} key={detail.version} path={`/api/customer/paid-bookings/${encodeURIComponent(booking.event_id)}/${encodeURIComponent(booking.id)}`}
                     paymentMode={detail.payment_mode} submitRequest={customerApi} version={detail.version}
-                    onSubmitted={() => { setSelected({ ...booking }); onPaymentChanged?.(); }} />
+                    onSubmitted={() => {
+                      revealSlip.current = true;
+                      didScrollToInvoice.current = false;
+                      setDetail(undefined);
+                      setSelected({ ...booking });
+                      onPaymentChanged?.();
+                    }} />
                 </div>
               </details>
             </div>}

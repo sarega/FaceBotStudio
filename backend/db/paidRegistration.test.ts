@@ -49,6 +49,8 @@ test("uploaded slips are queued once and retain OCR separately from verified pay
       mime: "image/png" as const, content: Buffer.from("fixture slip"),
     };
     const receipt = await db.submitPaidProof(upload);
+    const readCustomerScan = async () => (await db.readOwnedPaidBooking(event.id, booking.id, buyer.id))?.slip_scan;
+    assert.deepEqual(await readCustomerScan(), { pending: true, total_minor: null });
     assert.deepEqual(await db.submitPaidProof(upload), receipt);
     const target = { eventId: event.id, bookingId: booking.id, attemptId: receipt.attempt_id };
     assert.deepEqual(await db.listPendingPaidSlipScans(), [target]);
@@ -69,6 +71,8 @@ test("uploaded slips are queued once and retain OCR separately from verified pay
     assert.ok(retried?.token);
     const scan = { amountMinor: 24000, transferMs: Date.now() - 10_000, payerName: "Slip Buyer" };
     assert.deepEqual(await db.finishPaidSlipScan(target, retried.token, scan), { status: "done", ...scan });
+    assert.deepEqual(await readCustomerScan(), { pending: false, total_minor: 24000 });
+    assert.equal(await db.readOwnedPaidBooking(event.id, booking.id, "other-customer"), undefined);
     assert.equal((await db.claimPaidSlipScan(target, true))?.token, undefined);
     const [review] = await db.listPaidReviewQueue(event.id, organizationId, 0);
     assert.equal(review.version, receipt.version);
@@ -81,6 +85,14 @@ test("uploaded slips are queued once and retain OCR separately from verified pay
     assert.deepEqual(await db.listPendingPaidSlipScans(), []);
     const legacy = await db.claimPaidSlipScan(target, false, organizationId);
     assert.ok(legacy?.token, "opening older pending evidence starts its first scan");
+    await db.finishPaidSlipScan(target, legacy.token, scan);
+    const extra = await db.submitPaidProof({ ...upload, key: "extra", version: receipt.version, content: Buffer.from("extra slip") });
+    assert.deepEqual(await readCustomerScan(), { pending: true, total_minor: null });
+    const extraTarget = { ...target, attemptId: extra.attempt_id };
+    const extraClaim = await db.claimPaidSlipScan(extraTarget);
+    assert.ok(extraClaim?.token);
+    await db.finishPaidSlipScan(extraTarget, extraClaim.token, { ...scan, amountMinor: 1000 });
+    assert.deepEqual(await readCustomerScan(), { pending: false, total_minor: 25000 });
   } finally {
     raw.close();
     await db.close();

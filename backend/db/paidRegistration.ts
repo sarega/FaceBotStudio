@@ -592,9 +592,23 @@ export function* readOwnedPaidBooking(eventId: string, id: string, customerId: s
   }
   const dueMs = Number(booking.due_ms);
   const contact = JSON.parse(String(booking.contact_json ?? "{}"));
+  const [slipScan] = Number(booking.pending_proofs) > 0 ? yield query(
+    `SELECT COUNT(*) AS slip_count,
+      COUNT(CASE WHEN s.status IN ('queued','running') THEN 1 END) AS scanning_count,
+      COUNT(CASE WHEN s.status='done' AND s.amount_minor>0 THEN 1 END) AS readable_count,
+      SUM(CASE WHEN s.status='done' AND s.amount_minor>0 THEN s.amount_minor ELSE 0 END) AS scanned_minor
+     FROM paid_payment_attempts a JOIN paid_proofs p ON p.attempt_id=a.id
+     LEFT JOIN paid_slip_scans s ON s.attempt_id=a.id
+     WHERE a.booking_id=? AND a.event_id=? AND a.status IN ('proof_submitted','exception') AND p.deleted_ms IS NULL`,
+    id, eventId,
+  ) : [];
   return {
     ...booking, total_minor: Number(booking.total_minor), due_ms: dueMs,
     balance_due_minor: Number(booking.balance_due_minor), pending_proofs: Number(booking.pending_proofs),
+    slip_scan: slipScan && Number(slipScan.slip_count) > 0 ? {
+      pending: Number(slipScan.scanning_count) > 0,
+      total_minor: Number(slipScan.readable_count) === Number(slipScan.slip_count) ? Number(slipScan.scanned_minor) : null,
+    } : null,
     credit_used_minor: Number(booking.credit_used_minor), credit_issued_minor: Number(booking.credit_issued_minor),
     refunded_minor: Number(booking.refunded_minor),
     coupon: contact.coupon ?? null,
