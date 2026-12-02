@@ -3,7 +3,7 @@ import { attendeeCarpoolRole, carpoolRoleFromAnswer, type CarpoolAttendee, type 
 import { applyCoupon, isValidCouponCode, normalizeCouponCode, recordCouponRedemption } from "./paidCoupons";
 import { getEffectiveEventStatus, getEventState } from "../datetime";
 import { decryptPaidProof, encryptPaidProof, paidProofEncryptionConfigured } from "../paidProofEncryption";
-import { roomSurchargeMinor, isEditableSeminarKey, type EditableSeminarKey, normalizePaidSeminarAnswers, parsePaidSeminarFields, type PaidSeminarField, type PaidSeminarKey } from "../paidSeminarFields";
+import { roomSurchargeMinor, isEditableSeminarKey, type EditableSeminarKey, normalizePaidSeminarAnswers, parsePaidSeminarFields, type PaidSeminarAnswer, type PaidSeminarField, type PaidSeminarKey } from "../paidSeminarFields";
 import { createHash, randomUUID } from "node:crypto";
 import type { RoomingGuest, RoomingRoom } from "../roomingPlan";
 
@@ -494,6 +494,19 @@ function editablePreferenceAnswers(answers: unknown): Record<string, string> {
     .map((answer) => [answer.key, answer.value]));
 }
 
+function assertRoomChangeAllowed(field: PaidSeminarField, oldRoom: string, newRoom: string, priceDelta: number, paid: boolean) {
+  const policy = field.roomChanges;
+  if (!policy) return;
+  const pricedRoom = field.surcharge?.option;
+  const roomDelta = pricedRoom ? Number(newRoom === pricedRoom) - Number(oldRoom === pricedRoom) : 0;
+  const downgradeAllowed = policy.downgrade && (!paid || policy.downgradeAfterPayment);
+  if ((priceDelta > 0 || roomDelta > 0) && !policy.upgrade ||
+      (priceDelta < 0 || roomDelta < 0) && !downgradeAllowed ||
+      (oldRoom !== newRoom && !priceDelta && !roomDelta && (!policy.upgrade || !downgradeAllowed))) {
+    throw new PaidBookingError("room_change_not_allowed");
+  }
+}
+
 export type PaidPreferenceEdit = { key: EditableSeminarKey; attendeeId?: string; value: string } |
   { key: "personal_phone"; attendeeId: string; value: string };
 
@@ -553,6 +566,10 @@ export function* readOwnedPaidBooking(eventId: string, id: string, customerId: s
     if (!answers) throw new PaidBookingError("invalid_seminar_answers");
     const contact = JSON.parse(String(target.contact_json || "{}"));
     if(Array.isArray(contact.admin_locked_fields)&&contact.admin_locked_fields.includes(edit.key))throw new PaidBookingError("registration_field_locked");
+    if (edit.key === "room_preference") {
+      const oldRoom = contact.answers?.find((answer: PaidSeminarAnswer) => answer.key === "room_preference")?.value ?? "";
+      assertRoomChangeAllowed(field, oldRoom, answers[0]?.value ?? "", 0, booking.payment_state === "verified");
+    }
     contact.answers = [...(Array.isArray(contact.answers) ? contact.answers.filter((answer: { key: string }) => answer.key !== edit.key) : []), ...answers];
     if (edit.key === "room_preference" && roomSurcharge) {
       const accommodation = contact.answers.find((answer: { key: string }) => answer.key === "accommodation")?.value;
@@ -1645,6 +1662,7 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
     if(!Number.isSafeInteger(total)||total<0||total>2147483647)throw new PaidBookingError("invalid_total");
     if (reviewingFirstPayment && total === 0) throw new PaidBookingError("invalid_total");
     const oldRoom=contact.answers?.find((a:{key:string})=>a.key==="room_preference")?.value??"";
+    assertRoomChangeAllowed(field, oldRoom, answers[0]?.value ?? "", delta, payment === "verified");
     contact.answers=[...(contact.answers??[]).filter((a:{key:string})=>a.key!=="room_preference"),...answers];
     const surcharge=roomSurchargeMinor(fields,Object.fromEntries(contact.answers.map((a:{key:string;value:string})=>[a.key,a.value])));
     contact.pricing={...contact.pricing,room_surcharge_minor:surcharge,base_minor:unitMinor!-surcharge+Number(contact.pricing?.accommodation_discount_minor??0)};
@@ -1676,6 +1694,9 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
       if(!answers)throw new PaidBookingError("invalid_seminar_answers");
       const existing=Array.isArray(contact.answers)?contact.answers:[];
       const old=existing.find((a:{key:string})=>a.key===answerKey)?.value??"";
+      if (answerKey === "room_preference") {
+        assertRoomChangeAllowed(field, old, answers[0]?.value ?? "", 0, payment === "verified");
+      }
       contact.answers=[...existing.filter((a:{key:string})=>a.key!==answerKey),...answers];
       auditReason=reason.trim().slice(0,200)+" · "+(attendeeId??"booking")+" · "+answerKey+": "+String(old).slice(0,300)+" → "+String(answerValue).slice(0,300);
     }

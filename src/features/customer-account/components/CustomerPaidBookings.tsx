@@ -56,8 +56,10 @@ function PreferenceInput({ locale, field, initial, path, attendeeId, onSaved }: 
         body: JSON.stringify({ key: field.key, attendee_id: attendeeId, value }) });
       onSaved(value.trim());
       setMessage(["บันทึกแล้ว", "Saved"]);
-    } catch {
-      setMessage(["บันทึกไม่สำเร็จ กรุณาตรวจคำตอบแล้วลองอีกครั้ง", "Could not save. Check your answer and retry."]);
+    } catch (error) {
+      setMessage(error instanceof Error && error.message === "room_change_not_allowed"
+        ? ["งานนี้ไม่อนุญาตให้เปลี่ยนห้องในกรณีนี้ กรุณาติดต่อผู้จัดงาน", "This event does not allow this room change. Contact the organizer."]
+        : ["บันทึกไม่สำเร็จ กรุณาตรวจคำตอบแล้วลองอีกครั้ง", "Could not save. Check your answer and retry."]);
     } finally {
       setBusy(false);
     }

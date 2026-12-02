@@ -976,7 +976,9 @@ test("confirmed room downgrade preserves evidence and settles surplus independen
   const event=await db.createEvent({name:"Room adjustment",organizer_id:organizationId});
   await db.updateEvent(event.id,{status:"active"});
   const customer=await db.createCustomerAccount({email:"room-change@example.com",normalized_email:"room-change@example.com",password_hash:"fixture",first_name:"Buyer",last_name:"Guest",phone:"",normalized_phone:"",accepted_terms_at:new Date(),accepted_privacy_at:new Date()});
-  await db.savePaidSettings(event.id,{organizationId,version:0,capacity:4,holdMinutes:30,cutoffMs:null,published:true,categories:[{id:"adult",label:"Adult",unitMinor:340000,quota:null}],fields:[{key:"room_preference",scope:"attendee",required:true,options:["Single","Twin"],surcharge:{option:"Single",minor:130000}}]});
+  const room = {key:"room_preference" as const,scope:"attendee" as const,required:true,options:["Single","Twin"],surcharge:{option:"Single",minor:130000}};
+  const settings = {organizationId,capacity:4,holdMinutes:30,cutoffMs:null,published:true,categories:[{id:"adult",label:"Adult",unitMinor:340000,quota:null}]};
+  await db.savePaidSettings(event.id,{...settings,version:0,fields:[room]});
   const booking=await db.createPaidBooking({eventId:event.id,customerId:customer.id,pricingVersion:1,key:"room-booking",contact:{name:"Buyer"},receiver:{id:"0812345678",name:"Organizer",profileVersion:1},attendees:[{categoryId:"adult",firstName:"Room",lastName:"Guest",answers:{room_preference:"Single"}}]});
   assert.equal(booking.totalMinor,470000);
   const proof=Buffer.from("room adjustment fixture");
@@ -998,7 +1000,13 @@ test("confirmed room downgrade preserves evidence and settles surplus independen
   assert.equal(Number(dated[0].observed_transfer_ms),transfer);
   assert.equal(Number(dated[0].amount_minor),470000);
   assert.equal(await db.readPaidCredential(event.id,booking.id,guest.id,customer.id),qr);
-  const adjusted=await db.managePaidBooking({...base,key:"room-downgrade",version:corrected.version,action:"adjust_room",attendeeId:guest.id,answerKey:"room_preference",answerValue:"Twin",unitMinor:340000});
+  const downgrade = {...base,key:"room-downgrade",version:corrected.version,action:"adjust_room" as const,attendeeId:guest.id,answerKey:"room_preference" as const,answerValue:"Twin",unitMinor:340000};
+  const roomChanges = { upgrade: false, downgrade: true, downgradeAfterPayment: false };
+  await db.savePaidSettings(event.id,{...settings,version:1,fields:[{...room,roomChanges}]});
+  await assert.rejects(db.managePaidBooking(downgrade), /room_change_not_allowed/);
+  await assert.rejects(db.managePaidBooking({...downgrade,key:"edit-room-only",action:"edit_registration_answer"}), /room_change_not_allowed/);
+  await db.savePaidSettings(event.id,{...settings,version:2,fields:[{...room,roomChanges:{...roomChanges,downgradeAfterPayment:true}}]});
+  const adjusted=await db.managePaidBooking(downgrade);
   assert.equal(adjusted.total_minor,340000);
   assert.equal(adjusted.balance_due_minor,0);
   assert.equal((await db.paidRoomingPlan(event.id,organizationId))!.guests[0].single,false);
@@ -1028,15 +1036,20 @@ test("confirmed room downgrade preserves evidence and settles surplus independen
   assert.equal(String(due?.new_booking_due_minor),"0");
   const lowered=await db.managePaidBooking({...base,key:"price-down",version:raised.version,action:"correct_price",attendeeId:guest.id,unitMinor:340000});
   assert.equal(lowered.balance_due_minor,0);
-  const second=await db.createPaidBooking({eventId:event.id,customerId:customer.id,pricingVersion:1,key:"dated-booking",contact:{name:"Buyer"},receiver:{id:"0812345678",name:"Organizer",profileVersion:1},attendees:[{categoryId:"adult",firstName:"Second",lastName:"Guest",answers:{room_preference:"Twin"}}]});
-  const secondProof = Buffer.from("dated slip fixture");
-  const secondSlip=await db.submitPaidProof({eventId:event.id,customerId:customer.id,bookingId:second.id,key:"dated-slip",version:1,method:"promptpay",claimedMinor:470000,claimedTransferMs:transfer,reference:"DATED-TRANSFER",mime:"image/png",content:secondProof});
+  const second=await db.createPaidBooking({eventId:event.id,customerId:customer.id,pricingVersion:3,key:"dated-booking",contact:{name:"Buyer"},receiver:{id:"0812345678",name:"Organizer",profileVersion:1},attendees:[{categoryId:"adult",firstName:"Second",lastName:"Guest",answers:{room_preference:"Twin"}}]});
   const secondDetail = await db.readOwnedPaidBooking(event.id, second.id, customer.id);
   const secondAttendee = (secondDetail!.attendees as { id: string }[])[0];
-  const upgrade = await db.managePaidBooking({
+  await assert.rejects(db.readOwnedPaidBooking(event.id, second.id, customer.id,
+    { key: "room_preference", attendeeId: secondAttendee.id, value: "Single" }), /room_change_not_allowed/);
+  const secondProof = Buffer.from("dated slip fixture");
+  const secondSlip=await db.submitPaidProof({eventId:event.id,customerId:customer.id,bookingId:second.id,key:"dated-slip",version:1,method:"promptpay",claimedMinor:470000,claimedTransferMs:transfer,reference:"DATED-TRANSFER",mime:"image/png",content:secondProof});
+  const upgradeRoom = {
     ...base, bookingId: second.id, key: "pending-room-upgrade", version: secondSlip.version,
-    action: "adjust_room", attendeeId: secondAttendee.id, answerKey: "room_preference", answerValue: "Single", unitMinor: 470000,
-  });
+    action: "adjust_room" as const, attendeeId: secondAttendee.id, answerKey: "room_preference" as const, answerValue: "Single", unitMinor: 470000,
+  };
+  await assert.rejects(db.managePaidBooking(upgradeRoom), /room_change_not_allowed/);
+  await db.savePaidSettings(event.id,{...settings,version:3,fields:[room]});
+  const upgrade = await db.managePaidBooking(upgradeRoom);
   assert.equal(upgrade.status, "verification_pending");
   assert.equal(upgrade.total_minor, 470000);
   assert.equal((await db.paidRoomingPlan(event.id, organizationId))!.guests.find(item => item.id === secondAttendee.id)?.single, true);

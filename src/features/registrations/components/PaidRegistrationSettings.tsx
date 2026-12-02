@@ -300,6 +300,22 @@ function SettingsForm({ language, settings, path, eventId, apiFetch, onSaved }: 
                         minor: Math.round(Number(event.target.value) * 100) } })} />
                   </label>}
                 </div>}
+                {key === "room_preference" && <fieldset className="space-y-1">
+                  <legend className="text-xs font-medium">{t("การเปลี่ยนห้องหลังจอง", "Room changes after booking")}</legend>
+                  {([
+                    ["upgrade", t("อนุญาตให้อัปเกรด", "Allow upgrades")],
+                    ["downgrade", t("อนุญาตให้ดาวน์เกรด", "Allow downgrades")],
+                    ["downgradeAfterPayment", t("อนุญาตให้ดาวน์เกรดหลังยืนยันชำระ", "Allow downgrades after payment verification")],
+                  ] as const).map(([policy, label]) => <label key={policy} className="flex items-center gap-2">
+                    <input type="checkbox" checked={configured.roomChanges?.[policy] ?? true}
+                      disabled={policy === "downgradeAfterPayment" && configured.roomChanges?.downgrade === false}
+                      onChange={event => updateSeminar(key, { roomChanges: {
+                        upgrade: true, downgrade: true, downgradeAfterPayment: true,
+                        ...configured.roomChanges, [policy]: event.target.checked,
+                      } })} />
+                    {label}
+                  </label>)}
+                </fieldset>}
                 {paidSeminarFields[key].type === "boolean" || configured.options ?
                   <label className="block text-xs font-medium">{t("คำตอบเริ่มต้น", "Default answer")}
                     <select className={field} value={configured.defaultValue ?? ""}

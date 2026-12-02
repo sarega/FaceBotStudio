@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.49",date:"2026-12-03",title:"Event room change policies",features:["Set upgrade and downgrade permissions for each event","Choose whether downgrades are allowed after payment verification","Allow room changes by default"]},
   {version:"0.11.48",date:"2026-12-03",title:"Customer slip scan results",features:["See the total scanned from uploaded slips","Compare the scanned total with the amount due","Get guidance when the amounts differ"]},
   {version:"0.11.47",date:"2026-12-03",title:"Room and price corrections during slip review",features:["Change room and price while the first slip awaits review","Preview the original and revised booking totals","Keep the submitted slip available for review"]},
   {version:"0.11.46",date:"2026-12-02",title:"Messenger event and registration continuity",features:["Remember the selected event and resume the original question after a numbered reply","Keep the selected event when a follow-up matches multiple events","Preserve the latest bot question and continue registration across replies","Improve bilingual admin settings, translation publishing and payment deadlines"]},

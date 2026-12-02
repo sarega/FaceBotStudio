@@ -54,6 +54,7 @@ const errorLabels: Record<string, Copy> = {
   hold_cutoff_reached: ["กำหนดเดิมถึงวันปิดรับของงานแล้ว จึงขยายเวลาเพิ่มไม่ได้", "The current deadline has reached the event cutoff."],
   already_checked_in: ["มีผู้เข้าร่วมเช็กอินแล้ว", "An attendee has already checked in."],
   registration_field_locked: ["ช่องนี้ถูกล็อก กรุณาปลดล็อกก่อนแก้ไข", "Unlock this field before editing."],
+  room_change_not_allowed: ["งานนี้ไม่อนุญาตให้เปลี่ยนห้องในกรณีนี้", "This event does not allow this room change."],
   invalid_admin_action: ["กรุณาตรวจข้อมูลการดำเนินการ", "Check the operation details."],
 };
 const control = "registration-admin-control";

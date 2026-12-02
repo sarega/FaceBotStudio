@@ -16,6 +16,7 @@ export type PaidSeminarField = {
   /** Optional select choices. Food and Transport may be configured as free text or select. */
   options?: string[];
   surcharge?: { option: string; minor: number };
+  roomChanges?: { upgrade: boolean; downgrade: boolean; downgradeAfterPayment: boolean };
 };
 
 export const foodPreferencePresets = ["Vegetarian", "Non-vegetarian"] as const;
@@ -60,6 +61,12 @@ export function parsePaidSeminarFields(value: unknown): PaidSeminarField[] | und
     }
     if (options && defaultValue && !options.includes(defaultValue)) return;
     const surcharge = row.surcharge;
+    const roomChanges = row.roomChanges;
+    if (roomChanges !== undefined && (
+      row.key !== "room_preference" || !roomChanges ||
+      typeof roomChanges.upgrade !== "boolean" || typeof roomChanges.downgrade !== "boolean" ||
+      typeof roomChanges.downgradeAfterPayment !== "boolean"
+    )) return;
     if (surcharge !== undefined && (
       row.key !== "room_preference" || row.scope !== "attendee" || !row.required ||
       !surcharge || typeof surcharge.option !== "string" || !options?.includes(surcharge.option) ||
@@ -69,6 +76,8 @@ export function parsePaidSeminarFields(value: unknown): PaidSeminarField[] | und
     result.push({key:row.key,scope:row.scope,required:row.required,
       ...(defaultValue ? {defaultValue} : {}),
       ...(options ? {options} : {}),
+      ...(roomChanges ? { roomChanges: { upgrade: roomChanges.upgrade, downgrade: roomChanges.downgrade,
+        downgradeAfterPayment: roomChanges.downgradeAfterPayment } } : {}),
       ...(surcharge ? { surcharge: { option: surcharge.option, minor: surcharge.minor } } : {})});
   }
   return result;

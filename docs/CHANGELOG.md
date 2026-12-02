@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.49 - 2026-12-03
+
+- Configure room upgrades, downgrades, and downgrades after payment verification per event. All three are allowed by default.
+
 ## 0.11.48 - 2026-12-03
 
 - Show customers the total scanned from their uploaded slips, compare it with the amount due, and explain what to do if the amounts differ. Payment verification stays with the organizer.
