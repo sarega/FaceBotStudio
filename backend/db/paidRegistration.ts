@@ -1612,7 +1612,11 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
     if(input.settlementMinor!>available)throw new PaidBookingError("amount_exceeds_surplus");
     yield query("INSERT INTO paid_surplus_settlements (id,event_id,booking_id,kind,amount_minor,reference,recorded_by,reason,recorded_ms) VALUES (?,?,?,?,?,?,?,?,?)",randomUUID(),eventId,bookingId,input.settlementKind!,input.settlementMinor!,refundReference!.trim().normalize("NFKC").toUpperCase(),actorId,reason.trim(),now);
   }else if(action==="adjust_room"){
-    if(previous!=="confirmed"||payment!=="verified"||Number(booking.pending_proofs)>0)throw new PaidBookingError("state_conflict");
+    const reviewingFirstPayment = previous === "verification_pending" &&
+      ["proof_submitted", "underpaid"].includes(payment) && Number(booking.pending_proofs) > 0 && Number(booking.paid_minor) === 0;
+    if (!reviewingFirstPayment && (previous !== "confirmed" || payment !== "verified" || Number(booking.pending_proofs) > 0)) {
+      throw new PaidBookingError("state_conflict");
+    }
     const fields=yield* readPaidSeminarForm(eventId);
     const field=fields.find(f=>f.key==="room_preference"&&f.scope==="attendee");
     const [attendee]=yield query("SELECT unit_minor,contact_json FROM paid_attendees WHERE id=? AND booking_id=? AND event_id=? AND cancelled_ms IS NULL",attendeeId!,bookingId,eventId);
@@ -1625,6 +1629,7 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
     const delta=unitMinor!-oldUnit;
     const total=Number(booking.total_minor)+delta;
     if(!Number.isSafeInteger(total)||total<0||total>2147483647)throw new PaidBookingError("invalid_total");
+    if (reviewingFirstPayment && total === 0) throw new PaidBookingError("invalid_total");
     const oldRoom=contact.answers?.find((a:{key:string})=>a.key==="room_preference")?.value??"";
     contact.answers=[...(contact.answers??[]).filter((a:{key:string})=>a.key!=="room_preference"),...answers];
     const surcharge=roomSurchargeMinor(fields,Object.fromEntries(contact.answers.map((a:{key:string;value:string})=>[a.key,a.value])));

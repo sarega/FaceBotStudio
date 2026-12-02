@@ -153,7 +153,7 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
       setError(errorLabels.invalid_price_correction);
       return;
     }
-    const label = action === "adjust_room" ? t("เปลี่ยนห้องและราคาของผู้เข้าร่วม โดยรักษาสลิปเดิม","Change room and attendee price while retaining original slip") : action === "settle_surplus" ? t("บันทึกการจ่ายเงินส่วนเกินที่ดำเนินการแล้ว","Record completed surplus settlement") : action === "correct_price"
+    const label = action === "adjust_room" ? `${t("เปลี่ยนห้องและราคาของผู้เข้าร่วม โดยเก็บสลิปเดิม","Change room and attendee price and keep the original slip")}\n${t("ยอดใบจอง", "Booking total")} ${money.format(booking.total_minor / 100)} → ${money.format((booking.total_minor - (attendee?.unit_minor ?? 0) + unitMinor) / 100)}` : action === "settle_surplus" ? t("บันทึกการจ่ายเงินส่วนเกินที่ดำเนินการแล้ว","Record completed surplus settlement") : action === "correct_price"
       ? `${attendee?.first_name} ${attendee?.last_name}: ${money.format((attendee?.unit_minor ?? 0) / 100)} → ${money.format(unitMinor / 100)}`
       : action === "refund"
       ? t("บันทึกการคืนเงินเต็มจำนวนที่โอนแล้วและยกเลิกบัตรคิวอาร์ทั้งหมด", "Record the completed full refund and revoke all QR tickets")
@@ -207,15 +207,19 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
   }
   const bookingStatus = booking?.state === "awaiting_payment" &&
     (elapsedDeadline === booking.due_ms || booking.due_ms <= Date.now()) ? "expired" : booking?.state;
+  const hasRoomPreference = booking?.registration_fields?.some(field => field.key === "room_preference" && field.scope === "attendee");
   const actions = bookingStatus === "expired" ? ["reinstate"] :
     booking?.state === "confirmed" && booking.payment_state === "verified"
       ? booking.cash_confirmed || booking.total_minor > (booking.balance_due_minor ?? 0)
-        ? [...(booking.pending_proofs ? [] : ["correct_price",...(booking.registration_fields?.some(f=>f.key==="room_preference"&&f.scope==="attendee")?["adjust_room"]:[]),...(Number(booking.surplus_minor)>0?["settle_surplus"]:[])]),
+        ? [...(booking.pending_proofs ? [] : ["correct_price", ...(hasRoomPreference ? ["adjust_room"] : []), ...(Number(booking.surplus_minor)>0?["settle_surplus"]:[])]),
           ...(booking.balance_due_minor > 0 && !booking.pending_proofs ? ["payment_notice"] : []),
           ...(booking.checked_in || booking.balance_due_minor > 0 || booking.pending_proofs || Number(booking.settled_surplus_minor)>0 || Number(booking.surplus_minor)>0 ? [] : ["refund", "credit"])]
         : booking.credit_used_minor > 0 && !booking.checked_in ? ["credit"] : [] :
     booking && bookingStatus === "awaiting_payment" ? [...(booking.can_apply_coupon ? ["apply_coupon"] : []), "extend", "cancel"] :
-    booking?.state === "verification_pending" || booking?.state === "payment_exception" ? ["cancel"] : [];
+    booking?.state === "verification_pending" ?
+      [...(hasRoomPreference && booking.pending_proofs && !booking.cash_confirmed &&
+        ["proof_submitted", "underpaid"].includes(booking.payment_state) ? ["adjust_room"] : []), "cancel"] :
+    booking?.state === "payment_exception" ? ["cancel"] : [];
   const selectedAction = actions.includes(chosenAction) ? chosenAction : actions[0];
   useEffect(() => {
     if (request?.action === "payment_notice" && selectedAction === "payment_notice" && booking?.version === version) {
@@ -272,7 +276,9 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
             <label>{t("ผู้เข้าร่วม","Attendee")}<select required className={input} value={attendee?.id||""} onChange={e=>setAttendeeId(e.target.value)}>{booking.attendee_prices.map(item=><option key={item.id} value={item.id}>{item.first_name} {item.last_name} · {money.format(item.unit_minor/100)}</option>)}</select></label>
             <label>{t("ประเภทห้องใหม่","New room preference")}<select key={attendee?.id} required name="room_preference" className={input} defaultValue={attendee?.registration_answers?.room_preference||""}><option value="">{t("เลือกห้อง","Choose room")}</option>{booking.registration_fields?.find(f=>f.key==="room_preference"&&f.scope==="attendee")?.options?.map(option=><option key={option}>{option}</option>)}</select></label>
             <label>{t("ราคาใหม่ต่อคน (บาท)","New attendee price (THB)")}<input key={attendee?.id} type="number" name="unit_price" min="0" step="0.01" required className={input} defaultValue={Number(attendee?.unit_minor||0)/100}/></label>
-            <p className="text-xs sm:col-span-2">{t("ราคานี้ปรับยอดใบจอง ส่วนเกินจะรอดำเนินการ สลิปและ QR เดิมไม่เปลี่ยน","This adjusts booking value. Surplus remains pending; original slip and QR are retained.")}</p>
+            <p className="text-xs sm:col-span-2">{booking.state === "verification_pending"
+              ? t("บันทึกแล้วให้ตรวจยอดโอนจริงในสลิปเดิมเทียบกับยอดใบจองใหม่ก่อนอนุมัติ", "After saving, check the actual transfer on the original slip against the new booking total before approving.")
+              : t("ราคานี้ปรับยอดใบจอง ส่วนเกินจะรอดำเนินการ สลิปและ QR เดิมไม่เปลี่ยน","This adjusts booking value. Surplus remains pending; original slip and QR are retained.")}</p>
           </>}
           {selectedAction==="settle_surplus"&&<>
             <label>{t("ประเภทการจ่าย","Settlement type")}<select name="settlement_kind" className={input}><option value="external">{t("จ่ายค่าใช้จ่ายภายนอกแล้ว","External disbursement completed")}</option><option value="refund">{t("คืนเงินบางส่วนแล้ว","Partial refund completed")}</option></select></label>

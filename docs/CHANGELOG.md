@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.47 - 2026-12-03
+
+- Change a participant’s room and price while their first payment slip awaits review. Confirm the previous and revised booking totals and review the original slip against the revised total.
+
 ## 0.11.46 - 2026-12-02
 
 - Remember Messenger event choices per customer and page. Numbered replies and quick replies use the displayed menu and resume the original question.

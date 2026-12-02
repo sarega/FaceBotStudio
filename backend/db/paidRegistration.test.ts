@@ -1017,14 +1017,27 @@ test("confirmed room downgrade preserves evidence and settles surplus independen
   const lowered=await db.managePaidBooking({...base,key:"price-down",version:raised.version,action:"correct_price",attendeeId:guest.id,unitMinor:340000});
   assert.equal(lowered.balance_due_minor,0);
   const second=await db.createPaidBooking({eventId:event.id,customerId:customer.id,pricingVersion:1,key:"dated-booking",contact:{name:"Buyer"},receiver:{id:"0812345678",name:"Organizer",profileVersion:1},attendees:[{categoryId:"adult",firstName:"Second",lastName:"Guest",answers:{room_preference:"Twin"}}]});
-  const secondSlip=await db.submitPaidProof({eventId:event.id,customerId:customer.id,bookingId:second.id,key:"dated-slip",version:1,method:"promptpay",claimedMinor:340000,claimedTransferMs:transfer,reference:"DATED-TRANSFER",mime:"image/png",content:Buffer.from("dated slip fixture")});
-  const review={eventId:event.id,organizationId,bookingId:second.id,attemptId:secondSlip.attempt_id,version:secondSlip.version,key:"dated-confirm",reviewerId:"staff",decision:"approve" as const,reason:"Date verified",verifiedTransferDates:{[secondSlip.attempt_id]:transfer}};
+  const secondProof = Buffer.from("dated slip fixture");
+  const secondSlip=await db.submitPaidProof({eventId:event.id,customerId:customer.id,bookingId:second.id,key:"dated-slip",version:1,method:"promptpay",claimedMinor:470000,claimedTransferMs:transfer,reference:"DATED-TRANSFER",mime:"image/png",content:secondProof});
+  const secondDetail = await db.readOwnedPaidBooking(event.id, second.id, customer.id);
+  const secondAttendee = (secondDetail!.attendees as { id: string }[])[0];
+  const upgrade = await db.managePaidBooking({
+    ...base, bookingId: second.id, key: "pending-room-upgrade", version: secondSlip.version,
+    action: "adjust_room", attendeeId: secondAttendee.id, answerKey: "room_preference", answerValue: "Single", unitMinor: 470000,
+  });
+  assert.equal(upgrade.status, "verification_pending");
+  assert.equal(upgrade.total_minor, 470000);
+  assert.equal((await db.paidRoomingPlan(event.id, organizationId))!.guests.find(item => item.id === secondAttendee.id)?.single, true);
+  assert.deepEqual((await db.readPaidProof(event.id, second.id, secondSlip.attempt_id, organizationId))?.content, secondProof);
+  assert.equal(await db.readPaidCredential(event.id, second.id, secondAttendee.id, customer.id), undefined);
+  const review={eventId:event.id,organizationId,bookingId:second.id,attemptId:secondSlip.attempt_id,version:upgrade.version,key:"dated-confirm",reviewerId:"staff",decision:"approve" as const,reason:"Date verified",verifiedTransferDates:{[secondSlip.attempt_id]:transfer}};
+  await assert.rejects(db.reviewPaidProof({...review, version: secondSlip.version}), /version_conflict/);
   await assert.rejects(db.reviewPaidProof(review),/early_transfer_confirmation_required/);
   const approved=await db.reviewPaidProof({...review,confirmEarlyTransfer:true});
   assert.equal(approved.status,"confirmed");
   const daily=await db.listDailyPaidTransfers(event.id,organizationId,transfer,transfer+1,true,false);
   assert.equal(daily.length,2);
-  assert.equal(daily.reduce((n,r)=>n+Number(r.amount_minor),0),810000);
+  assert.equal(daily.reduce((n,r)=>n+Number(r.amount_minor),0),940000);
 
 
  }finally{await db.close();}
