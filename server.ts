@@ -3545,6 +3545,7 @@ function buildRegistrationConfirmationEmailTemplate(options: {
 
   return renderRegistrationConfirmationEmail({
     appUrl: emailConfig.appUrl,
+    inviteToCreateAccount: isCustomerAccountRegistrationEnabled(),
     settings: options.settings,
     attendee: {
       registrationId: options.registrationId,
@@ -21499,6 +21500,7 @@ async function startServer() {
       const template = renderSampleTransactionalEmail({
         kind,
         appUrl: getEmailConfig().appUrl,
+        inviteToCreateAccount: isCustomerAccountRegistrationEnabled(),
         settings,
         eventId,
         eventSlug: event.slug,

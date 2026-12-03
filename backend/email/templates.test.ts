@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { renderEventUpdateEmail } from "./templates";
+import { renderEventUpdateEmail, renderRegistrationConfirmationEmail, renderSampleTransactionalEmail } from "./templates";
+
+test("free ticket confirmation and test emails add the optional signup link after ticket content", () => {
+  const input = {
+    appUrl: "https://events.example.test",
+    settings: {
+      email_template_registration_confirmation_html: "<html><body><p>Ticket {{registration_id}}</p></body></html>",
+      email_template_registration_confirmation_text: "Ticket {{registration_id}}",
+    },
+    attendee: { registrationId: "REG-TEST" },
+  };
+  const email = renderRegistrationConfirmationEmail({ ...input, inviteToCreateAccount: true });
+  assert.match(email.html, /Ticket REG-TEST<\/p>.*href="https:\/\/events\.example\.test\/account\/register".*<\/body>/);
+  assert.match(email.text, /^Ticket REG-TEST\n\n[\s\S]*https:\/\/events\.example\.test\/account\/register$/);
+  assert.doesNotMatch(renderRegistrationConfirmationEmail(input).text, /account\/register/);
+  const sample = { ...input, inviteToCreateAccount: true };
+  assert.match(renderSampleTransactionalEmail({ ...sample, kind: "registration_confirmation" }).html, /account\/register/);
+  assert.doesNotMatch(renderSampleTransactionalEmail({ ...sample, kind: "event_update" }).text, /account\/register/);
+});
 
 test("event update email personalizes the attendee and escapes the update for HTML", () => {
   const result = renderEventUpdateEmail({

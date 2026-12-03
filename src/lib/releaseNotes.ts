@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.54",date:"2026-12-03",title:"Account invitations in free-event confirmations",features:["Invite free-event attendees to create an account for future registrations"]},
   {version:"0.11.53",date:"2026-12-03",title:"Free registration duplicate protection",features:["Catch one-character name differences when phone and email match"]},
   {version:"0.11.52",date:"2026-12-03",title:"Price increases with a pending supplemental slip",features:["Increase a confirmed booking price while a supplemental slip awaits review","Review the existing slip against the revised balance"]},
   {version:"0.11.51",date:"2026-12-03",title:"Messenger event selection with multiple events",features:["Switch directly when only one other event is available","Keep the current event while asking which alternative to choose","Use the displayed menu order for numbered replies"]},

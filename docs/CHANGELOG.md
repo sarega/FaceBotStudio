@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.54 - 2026-12-03
+
+- Invite free-event attendees to create a Jad108 account in their confirmation email when account signup is enabled.
+
 ## 0.11.53 - 2026-12-03
 
 - When duplicate-name protection is enabled, prevent another free registration for the same event if both contact details match and the name differs by one character.

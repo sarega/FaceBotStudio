@@ -20,6 +20,7 @@ export type RenderedTransactionalEmail = {
 
 export type RegistrationConfirmationTemplateInput = {
   appUrl: string;
+  inviteToCreateAccount?: boolean;
   settings: Record<string, string>;
   attendee: {
     registrationId: string;
@@ -51,6 +52,7 @@ export type EventUpdateEmailTemplateInput = {
 export type SampleTransactionalEmailInput = {
   kind: TransactionalEmailKind;
   appUrl: string;
+  inviteToCreateAccount?: boolean;
   settings: Record<string, string>;
   eventId?: string | null;
   eventSlug?: string | null;
@@ -222,7 +224,7 @@ export function renderRegistrationConfirmationEmail(
     })
     || "";
 
-  return renderTemplateFromTokens("registration_confirmation", input.settings, {
+  const rendered = renderTemplateFromTokens("registration_confirmation", input.settings, {
     ...buildCommonTokens({
       appUrl: input.appUrl,
       settings: input.settings,
@@ -235,8 +237,23 @@ export function renderRegistrationConfirmationEmail(
     }),
     event_page_url: recoveryUrl || normalizeText(input.appUrl),
   });
+  return appendAccountInvitation(rendered, input.appUrl, input.inviteToCreateAccount);
 }
 
+function appendAccountInvitation(email: RenderedTransactionalEmail, appUrl: string, enabled?: boolean): RenderedTransactionalEmail {
+  if (!enabled || !normalizeText(appUrl) || email.kind !== "registration_confirmation") return email;
+  const url = buildAbsoluteAppUrl(appUrl, "/account/register");
+  const thai = "ลงทะเบียนงานครั้งต่อไปได้สะดวกขึ้นด้วยบัญชี Jad108";
+  const english = "Create a Jad108 account to register more easily for future events.";
+  const footer = `<p style="margin:24px 0 0;padding:12px 0;"><span lang="th">${thai}</span><br>${english}<br><a href="${escapeHtml(url)}">สร้างบัญชี Jad108 / Create a Jad108 account</a></p>`;
+  return {
+    ...email,
+    text: `${email.text}\n\n${thai}\n${english}\nสร้างบัญชี / Create an account: ${url}`,
+    html: /<\/body\s*>/i.test(email.html)
+      ? email.html.replace(/<\/body\s*>/i, closing => footer + closing)
+      : email.html + footer,
+  };
+}
 export function renderEventUpdateEmail(
   input: EventUpdateEmailTemplateInput,
 ): RenderedTransactionalEmail {
@@ -336,5 +353,7 @@ export function renderSampleTransactionalEmail(
     magic_link_url: normalizeText(input.appUrl) ? buildAbsoluteAppUrl(input.appUrl, "/admin") : "",
   };
 
-  return renderTemplateFromTokens(input.kind, input.settings, tokens);
+  return appendAccountInvitation(
+    renderTemplateFromTokens(input.kind, input.settings, tokens), input.appUrl, input.inviteToCreateAccount,
+  );
 }
