@@ -114,6 +114,22 @@ test("Messenger buttons use the saved menu and ignore taps from obsolete menus",
   assert.ok(many.every(button => button.title.length <= 20));
 });
 
+test("Messenger switches from the selected event on an explicit Thai question or registration request", () => {
+  const candidates = [
+    { id: "bangkok", name: "สัมผัสความสงบภายในกับสหจะโยคะ สมาธิ", messengerLabel: "สหจะโยคะ กทม.", venueName: "อาคารไทมส์ สแควร์" },
+    { id: "pranburi", name: "กิจกรรมสหจะโยคะ สมาธิ ปราณบุรี", messengerLabel: "สหจะโยคะ ปราณบุรี" },
+  ];
+  const selected = { event_id: "bangkok", menu_json: null };
+  for (const request of ["ขอทราบรายละเอียดกิจกรรมที่ปราณบุรีค่ะ", "ขอลง ปราณบุรีค่ะ", "เปลี่ยนไปงานปราณบุรีค่ะ"]) {
+    assert.deepEqual(resolveEventMenuTurn(request, candidates, selected), {
+      kind: "chosen", event: candidates[1], request,
+    });
+  }
+  assert.deepEqual(resolveEventMenuTurn("บ้านฉันอยู่ปราณบุรี", candidates, selected), {
+    kind: "continue", eventId: "bangkok",
+  });
+});
+
 test("short Messenger labels appear in buttons and the numbered menu without changing event names", () => {
   const labeled = [
     { id: "center", name: "งานสมาธิชื่อยาวที่เซ็นเตอร์กรุงเทพ", messengerLabel: "เซ็นเตอร์กรุงเทพ" },

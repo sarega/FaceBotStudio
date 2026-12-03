@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.50 - 2026-12-03
+
+- Switch Messenger to the named event when customers explicitly ask for details, request registration, or ask to switch in Thai. Continue the original request in the newly selected event.
+
 ## 0.11.49 - 2026-12-03
 
 - Configure room upgrades, downgrades, and downgrades after payment verification per event. All three are allowed by default.

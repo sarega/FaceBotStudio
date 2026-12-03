@@ -59,7 +59,7 @@ function namedEventMatches(text: string, candidates: EventSelectionCandidate[]) 
 }
 
 function asksAboutEvent(text: string) {
-  return /ลงทะเบียน|จอง(?:ที่|ตั๋ว|บัตร)|สมัคร|(?:ขอ|ถาม|สอบถาม|ดู)รายละเอียด|(?:วัน|เวลา|สถานที่)จัด|จัดที่|ที่ไหน|วันไหน|กี่โมง|เมื่อไหร่|เมื่อไร|เดินทาง|แผนที่|กี่คน|ราคา|ค่า(?:เข้า|สมัคร|ใช้จ่าย|ลงทะเบียน)|ตั๋ว|ซื้อบัตร|ที่นั่ง|ชำระ|จ่ายเงิน|เข้างาน|งานไหน|งานอะไร|มีงาน|เข้าร่วม|อยากไป|สนใจงาน|\b(?:register|registration|book|booking|tickets?|admission|prices?|cost|fees?|venue|schedule|map|directions|parking|where|when|which event|what events?|what time|seats?|pay|payment|attend|join)\b/i.test(text);
+  return /ลงทะเบียน|ขอ(?:เปลี่ยนมาลง|ลง)|(?:ขอ)?(?:เปลี่ยน|สลับ)\s*(?:ไป|มา)\s*(?:ที่|งาน)?|จอง(?:ที่|ตั๋ว|บัตร)|สมัคร|(?:ขอ(?:ทราบ|รู้)?|ถาม|สอบถาม|ดู)\s*รายละเอียด|(?:วัน|เวลา|สถานที่)จัด|จัดที่|ที่ไหน|วันไหน|กี่โมง|เมื่อไหร่|เมื่อไร|เดินทาง|แผนที่|กี่คน|ราคา|ค่า(?:เข้า|สมัคร|ใช้จ่าย|ลงทะเบียน)|ตั๋ว|ซื้อบัตร|ที่นั่ง|ชำระ|จ่ายเงิน|เข้างาน|งานไหน|งานอะไร|มีงาน|เข้าร่วม|อยากไป|สนใจงาน|\b(?:register|registration|book|booking|tickets?|admission|prices?|cost|fees?|venue|schedule|map|directions|parking|where|when|which event|what events?|what time|seats?|pay|payment|attend|join)\b/i.test(text);
 }
 
 function isStandaloneEventReference(text: string, event: EventSelectionCandidate) {
