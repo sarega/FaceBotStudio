@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.55",date:"2026-12-03",title:"Booker contact in slip review",features:["Copy contact details from the booking","Open email or phone links","Write and send an individual booking email in Jad108"]},
   {version:"0.11.54",date:"2026-12-03",title:"Account invitations in free-event confirmations",features:["Invite free-event attendees to create an account for future registrations"]},
   {version:"0.11.53",date:"2026-12-03",title:"Free registration duplicate protection",features:["Catch one-character name differences when phone and email match"]},
   {version:"0.11.52",date:"2026-12-03",title:"Price increases with a pending supplemental slip",features:["Increase a confirmed booking price while a supplemental slip awaits review","Review the existing slip against the revised balance"]},

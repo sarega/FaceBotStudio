@@ -6,7 +6,9 @@ import { sendProviderEmail } from "./provider";
 test("Resend email payload includes base64 attachments", async () => {
   const originalFetch = globalThis.fetch;
   let requestBody: Record<string, unknown> | null = null;
+  let requestKey: string | null = null;
   globalThis.fetch = async (_input, init) => {
+    requestKey = new Headers(init?.headers).get("Idempotency-Key");
     requestBody = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
     return new Response(JSON.stringify({ id: "email_123" }), {
       status: 200,
@@ -20,6 +22,7 @@ test("Resend email payload includes base64 attachments", async () => {
       subject: "Event update",
       text: "The event has changed",
       html: "<p>The event has changed</p>",
+      idempotencyKey: "booking-contact/test",
       attachments: [{ filename: "reg_123-ticket.png", content: "iVBORw0KGgo=" }],
     }, {
       provider: "resend",
@@ -39,6 +42,7 @@ test("Resend email payload includes base64 attachments", async () => {
     });
 
     assert.equal(result.providerMessageId, "email_123");
+    assert.equal(requestKey, "booking-contact/test");
     assert.deepEqual(requestBody?.attachments, [{ filename: "reg_123-ticket.png", content: "iVBORw0KGgo=" }]);
   } finally {
     globalThis.fetch = originalFetch;

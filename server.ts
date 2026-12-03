@@ -18629,6 +18629,40 @@ async function startServer() {
     },
   );
 
+  app.post("/api/events/:eventId/paid-registration/bookings/by-reference/:reference/contact-email",
+    requireRoles(["owner", "admin"]), paidSettingsScope, manualOutboundActionRateLimit,
+    async (req: AuthenticatedRequest, res) => {
+      if (!/^[a-f0-9-]{36}$/i.test(req.params.reference)) return res.status(400).json({ error: "invalid_reference" });
+      const key = req.get("Idempotency-Key");
+      if (!key || !/^[a-f0-9-]{36}$/i.test(key)) return res.status(400).json({ error: "invalid_idempotency_key" });
+      const body = readObjectBody(req);
+      const issues: ValidationIssue[] = [];
+      const subject = readRequiredString(body, "subject", issues, { maxLength: 180, pattern: /^[^\r\n]+$/ });
+      const message = readRequiredString(body, "message", issues, { maxLength: 4000 });
+      if (issues.length) return respondValidationError(res, issues);
+      try {
+        const eventId = req.eventScope!.eventId;
+        const booking = await appDb.readPaidAdminBooking(eventId, req.auth!.user.organization_id, req.params.reference.toLowerCase());
+        if (!booking) return res.status(404).json({ error: "booking_not_found" });
+        const customer = await appDb.getCustomerAccountById(String(booking.customer_id));
+        if (!customer || !looksLikeEmailAddress(customer.email)) return res.status(409).json({ error: "customer_email_unavailable" });
+        if (body.expected_email !== customer.email) return res.status(409).json({ error: "customer_email_changed" });
+        const config = getEmailConfig();
+        if (!config.ready) return res.status(503).json({ error: "email_unavailable" });
+        const result = await sendProviderEmail({
+          to: customer.email, subject, text: message, html: `<p>${escapeXml(message).replace(/\r?\n/g, "<br>")}</p>`,
+          idempotencyKey: `booking-contact/${booking.id}/${key}`,
+        }, config);
+        await recordAudit(req, "paid_registration.contact_email_sent", "paid_booking", String(booking.id), {
+          event_id: eventId, provider_message_id: result.providerMessageId,
+        }).catch(() => console.error("Failed to record booking contact email audit"));
+        return res.status(204).end();
+      } catch {
+        return res.status(502).json({ error: "contact_email_failed" });
+      }
+    },
+  );
+
   registerPaidBookingMutationRoutes(app, { appDb, requireRoles, paidSettingsScope, readObjectBody });
 
   const paidProofBody = express.raw({ type: "application/octet-stream", limit: "4mb", inflate: false });

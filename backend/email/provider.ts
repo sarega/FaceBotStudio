@@ -6,6 +6,7 @@ export type ProviderEmailInput = {
   subject: string;
   text: string;
   html: string;
+  idempotencyKey?: string;
   attachments?: Array<{
     filename: string;
     content: string;
@@ -53,6 +54,7 @@ async function sendWithResend(config: EmailConfig, input: ProviderEmailInput): P
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
       "Content-Type": "application/json",
+      ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}),
     },
     body: JSON.stringify({
       from: config.fromAddress,

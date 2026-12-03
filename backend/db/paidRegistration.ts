@@ -1539,7 +1539,7 @@ export interface PaidAdminAction {
 
 export function* readPaidAdminBooking(eventId: string, organizationId: string, reference: string): PaidCommand<PaidRow | undefined> {
   const [row] = yield query(
-    `SELECT b.id,b.reference,b.state,b.payment_state,b.total_minor,b.version,b.due_ms,${verifiedCash} AS verified_cash_minor,${settledSurplus} AS settled_surplus_minor,${confirmedBalance} AS balance_due_minor,${pendingEvidence} AS pending_proofs,${paymentNoticeFields},
+    `SELECT b.id,b.reference,b.customer_id,b.state,b.payment_state,b.total_minor,b.version,b.due_ms,${verifiedCash} AS verified_cash_minor,${settledSurplus} AS settled_surplus_minor,${confirmedBalance} AS balance_due_minor,${pendingEvidence} AS pending_proofs,${paymentNoticeFields},
     CASE WHEN ${confirmedCashPayment} THEN 1 ELSE 0 END AS cash_confirmed,
     CASE WHEN ${unpaidWithoutAttempts} THEN 1 ELSE 0 END AS unpaid_without_attempts,
     ${appliedCouponFields},

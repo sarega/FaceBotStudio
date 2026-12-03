@@ -1285,6 +1285,14 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     assert.equal(staffLookup.status, 200);
     assert.equal((await staffLookup.json()).booking.id, manualBooking.id);
     assert.equal((await fetch(`${eventPrefix}/bookings/by-reference/${manualBooking.reference}`, { headers: headers("test-owner") })).status, 401);
+    const contactUrl = `${eventPrefix}/bookings/by-reference/${manualBooking.reference}/contact-email`;
+    const contactHeaders = { ...staffHeaders, "Content-Type": "application/json", "Idempotency-Key": randomUUID() };
+    const contactBody = JSON.stringify({ subject: "Booking question", message: "Please reply.", expected_email: "changed@example.test" });
+    const changedEmail = await fetch(contactUrl, { method: "POST", headers: contactHeaders, body: contactBody });
+    assert.equal(changedEmail.status, 409);
+    assert.equal((await changedEmail.json()).error, "customer_email_changed");
+    const forbiddenEmail = await fetch(contactUrl, { method: "POST", headers: { ...contactHeaders, ...checkerAccess }, body: contactBody });
+    assert.equal(forbiddenEmail.status, 403);
     const refundRequest = () => fetch(`${eventPrefix}/bookings/${manualBooking.id}/manage`, {
       method: "POST", headers: { ...staffHeaders, "Content-Type": "application/json", "Idempotency-Key": "confirmed-refund" },
       body: JSON.stringify({ action: "refund", version: 2, reason: "Verified full bank refund", refund_reference: "refund-http-001" }),

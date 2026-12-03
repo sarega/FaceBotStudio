@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.55 - 2026-12-03
+
+- Show booker contact details near the top of slip review. Copy names, email addresses, or phone numbers, and compose an individual email from Jad108.
+
 ## 0.11.54 - 2026-12-03
 
 - Invite free-event attendees to create a Jad108 account in their confirmation email when account signup is enabled.

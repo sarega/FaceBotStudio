@@ -59,6 +59,87 @@ function scannedSlipTotal(amounts: (number | null | undefined)[]) {
 const inputClass = "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
 const toolbarControl = "registration-admin-control";
 
+function BookingContact({ review, name, language, apiFetch, onOpenCustomer }: {
+  review: Review; name: string; language: "th" | "en"; apiFetch: ApiFetch; onOpenCustomer?: (id: string) => void;
+}) {
+  const t = (th: string, en: string) => language === "th" ? th : en;
+  const [compose, setCompose] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState("");
+  const command = useRef<{ body: string; key: string } | undefined>(undefined);
+  const email = review.customer_email?.trim();
+  const phone = review.customer_phone?.trim();
+  const dial = phone?.replace(/[^+0-9]/g, "");
+  const copy = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus(t(`คัดลอก${label}แล้ว`, `Copied ${label}`));
+    } catch {
+      setStatus(t("คัดลอกไม่สำเร็จ ลากเลือกข้อความเพื่อคัดลอกได้", "Could not copy. Select the text to copy it."));
+    }
+  };
+  const fields = [
+    { label: t("ชื่อเจ้าของบัญชี", "Account owner"), value: name, href: undefined },
+    { label: t("อีเมล", "email"), value: email, href: email && `mailto:${encodeURIComponent(email).replace("%40", "@")}` },
+    { label: t("เบอร์โทร", "phone"), value: phone, href: dial && /^\+?\d+$/.test(dial) ? `tel:${dial}` : undefined },
+  ];
+  return <section className="space-y-2 rounded-md border border-slate-200 px-2.5 py-2">
+    <p className="font-semibold">{t("ข้อมูลติดต่อเจ้าของบัญชี / ผู้จองแทน", "Account owner / booker contact")}</p>
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-sm">
+      {fields.filter(field => field.value).map(({ label, value, href }) => <div key={label} className="contents">
+        <dt>{label}</dt>
+        <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
+          {href ? <a className="chat-selectable break-all font-medium text-blue-700 underline" href={href}>{value}</a>
+            : <span className="chat-selectable break-words">{value}</span>}
+          <button type="button" className={toolbarControl} aria-label={t(`คัดลอก${label}`, `Copy ${label}`)}
+            onClick={() => void copy(value!, label)}>{t("คัดลอก", "Copy")}</button>
+        </dd>
+      </div>)}
+      <dt>{t("รหัสบัญชี", "Account ID")}</dt><dd className="chat-selectable break-all text-xs">{review.customer_id}</dd>
+    </dl>
+    <div className="flex flex-wrap gap-2">
+      {email && <button type="button" className={toolbarControl} aria-expanded={compose} disabled={sending}
+        onClick={() => { setCompose(open => !open); setStatus(""); }}>{compose ? t("ปิดร่างอีเมล", "Close email draft") : t("เขียนอีเมลใน Jad108", "Write email in Jad108")}</button>}
+      {onOpenCustomer && <button type="button" className={toolbarControl} onClick={() => onOpenCustomer(review.customer_id)}>{t("เปิดบัญชีลูกค้า", "View customer account")}</button>}
+    </div>
+    {compose && <form className="grid gap-2" onSubmit={async event => {
+      event.preventDefault();
+      if (sending) return;
+      const data = new FormData(event.currentTarget);
+      setSending(true);
+      setStatus("");
+      try {
+        const path = `/api/events/${encodeURIComponent(review.event_id)}/paid-registration/bookings/by-reference/${encodeURIComponent(review.booking_reference)}/contact-email`;
+        const body = JSON.stringify({ subject: data.get("subject"), message: data.get("message"), expected_email: email });
+        if (command.current?.body !== body) command.current = { body, key: crypto.randomUUID() };
+        const response = await apiFetch(path, { method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": command.current.key }, body });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          if (result.error === "customer_email_changed") {
+            setStatus(t("อีเมลผู้จองเปลี่ยนแล้ว กรุณารีเฟรชและตรวจผู้รับ", "The booker email has changed. Refresh and verify the recipient."));
+            return;
+          }
+          throw new Error("Send failed");
+        }
+        setCompose(false);
+        command.current = undefined;
+        setStatus(t("ส่งอีเมลแล้ว", "Email sent"));
+      } catch {
+        setStatus(t("ยืนยันการส่งไม่ได้ กรุณาตรวจสถานะก่อนลองใหม่ หรือเปิดแอปอีเมลจากลิงก์ด้านบน", "Could not confirm delivery. Check before retrying or use the email link above."));
+      } finally {
+        setSending(false);
+      }
+    }}>
+      <p>{t("ถึง", "To")} <span className="chat-selectable break-all">{email}</span></p>
+      <label className="grid gap-1">{t("หัวข้อ", "Subject")}<input required maxLength={180} name="subject" className="rounded border p-2" /></label>
+      <label className="grid gap-1">{t("ข้อความ", "Message")}<textarea required maxLength={4000} name="message" rows={4} className="rounded border p-2" /></label>
+      <button disabled={sending} className={toolbarControl + " registration-admin-control-primary justify-self-start"}>{sending ? t("กำลังส่ง…", "Sending…") : t("ส่งอีเมล", "Send email")}</button>
+    </form>}
+    <p role="status">{status}</p>
+  </section>;
+}
+
 function SlipImage({url,label,language}:{url:string;label:string;language:"th"|"en"}){
  const t=(th:string,en:string)=>language==="th"?th:en;
  const dialog=useRef<HTMLDialogElement>(null);
@@ -822,6 +903,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                     </span>}
                   <span className="wrap-anywhere text-slate-600">{bookingLabel} {review.booking_reference}</span>
                 </div>
+                <BookingContact review={review} name={customerName} language={language} apiFetch={apiFetch} onOpenCustomer={onOpenCustomer} />
                 <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
                   <p className="font-semibold text-slate-900">
                     {t(`ผู้เข้าร่วมในใบจองนี้ (${review.attendee_count} คน)`, `Attendees in this booking (${review.attendee_count})`)}
@@ -937,16 +1019,6 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                       request={editRequest?.reference === review.booking_reference ? editRequest.request : undefined}
                       onChange={() => refreshAfterUpdate(review.booking_reference)} />
                   </div>}
-                </details>
-                <details className="rounded-md border border-slate-200 px-2.5 py-1.5">
-                  <summary className="cursor-pointer text-xs font-medium text-slate-600">{t("ข้อมูลเจ้าของบัญชี / ผู้จองแทน", "Account owner / booker details")}</summary>
-                  <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs wrap-anywhere">
-                    <dt>{t("เจ้าของบัญชี", "Account owner")}</dt><dd>{customerName}</dd>
-                    <dt>{t("อีเมล", "Email")}</dt><dd>{review.customer_email}</dd>
-                    {review.customer_phone && <><dt>{t("โทรศัพท์", "Phone")}</dt><dd>{review.customer_phone}</dd></>}
-                    <dt>{t("รหัสบัญชี", "Account ID")}</dt><dd>{review.customer_id}</dd>
-                  </dl>
-                  {onOpenCustomer && <button type="button" className={toolbarControl+" mt-2"} onClick={() => onOpenCustomer(review.customer_id)}>{t("เปิดบัญชีลูกค้า", "View customer account")}</button>}
                 </details>
               </div>
               <div className="min-w-0 space-y-2">
