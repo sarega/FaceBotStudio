@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.51 - 2026-12-03
+
+- Resolve requests for another Messenger event when only one alternative is available. Show other active events when clarification is needed, and keep the current event until a new choice is made.
+
 ## 0.11.50 - 2026-12-03
 
 - Switch Messenger to the named event when customers explicitly ask for details, request registration, or ask to switch in Thai. Continue the original request in the newly selected event.

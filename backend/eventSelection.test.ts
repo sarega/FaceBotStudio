@@ -60,7 +60,7 @@ test("numbered event choices use the displayed order and resume the original req
   assert.deepEqual(resolveEventMenuTurn("3", events, pending), { kind: "clarify", request });
   const selected = { event_id: "evt_2", menu_json: null };
   assert.deepEqual(resolveEventMenuTurn("1", events, selected), { kind: "continue", eventId: "evt_2" });
-  assert.deepEqual(resolveEventMenuTurn("เปลี่ยนงาน", events, selected), { kind: "menu", request: "" });
+  assert.deepEqual(resolveEventMenuTurn("เปลี่ยนงาน", events, selected), { kind: "alternatives", eventIds: ["evt_1", "evt_2"], previousEventId: "evt_2" });
   assert.deepEqual(resolveEventMenuTurn("2", events), { kind: "menu", request: "" });
 });
 
@@ -105,7 +105,7 @@ test("Messenger buttons use the saved menu and ignore taps from obsolete menus",
     kind: "ignore",
   });
   assert.deepEqual(resolveEventMenuTurn(CHANGE_EVENT_QUICK_REPLY, events, { event_id: events[1].id, menu_json: null }), {
-    kind: "menu", request: "",
+    kind: "alternatives", eventIds: ["evt_1", "evt_2"], previousEventId: "evt_2",
   });
   const many = buildEventQuickReplies(Array.from({ length: 15 }, (_, i) => ({
     id: String(i), name: "งานสมาธิและกิจกรรมที่ปราณบุรี🏖️",
@@ -127,6 +127,33 @@ test("Messenger switches from the selected event on an explicit Thai question or
   }
   assert.deepEqual(resolveEventMenuTurn("บ้านฉันอยู่ปราณบุรี", candidates, selected), {
     kind: "continue", eventId: "bangkok",
+  });
+});
+
+test("Messenger keeps the selected event while resolving another venue from five events", () => {
+  const [first, second] = events;
+  const selected = { event_id: first.id, menu_json: null };
+  assert.deepEqual(resolveEventMenuTurn("งั้นขออีกที่แทนค่ะ", events, selected), {
+    kind: "chosen", event: second, request: "",
+  });
+  const five = [...events, { id: "third", name: "Chiang Mai" }, { id: "fourth", name: "Phuket" }, { id: "fifth", name: "Krabi" }];
+  const alternatives = five.slice(1).map(event => event.id);
+  assert.deepEqual(resolveEventMenuTurn("งั้นขออีกที่แทนค่ะ", five, selected), {
+    kind: "alternatives", eventIds: alternatives, previousEventId: first.id,
+  });
+  const pending = { ...selected, menu_json: JSON.stringify({
+    eventIds: alternatives, request: "", expiresAt: Date.now() + 60_000, previousEventId: first.id,
+  }) };
+  assert.deepEqual(resolveEventMenuTurn("งานเดิมเริ่มกี่โมงคะ", five, pending), { kind: "continue", eventId: first.id });
+  assert.deepEqual(resolveEventMenuTurn("2", [...five].reverse(), pending), { kind: "chosen", event: five[2], request: "" });
+  assert.deepEqual(resolveEventMenuTurn("2", five.filter(event => event !== five[2]), pending), {
+    kind: "alternatives", eventIds: [second.id, "fourth", "fifth"], previousEventId: first.id,
+  });
+  const expired = { ...pending, menu_json: JSON.stringify({
+    eventIds: alternatives, request: "", expiresAt: 1, previousEventId: first.id,
+  }) };
+  assert.deepEqual(resolveEventMenuTurn("2", five, expired), {
+    kind: "alternatives", eventIds: alternatives, previousEventId: first.id,
   });
 });
 

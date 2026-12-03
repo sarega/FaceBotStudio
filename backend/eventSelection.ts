@@ -96,6 +96,7 @@ export type PendingEventMenu = {
   request: string;
   expiresAt: number;
   token?: string;
+  previousEventId?: string;
 };
 
 const EVENT_QUICK_REPLY = /^JAD108_EVENT:([a-f0-9-]{36}):(\d+)$/;
@@ -144,28 +145,49 @@ export function resolveEventMenuTurn(
   candidates: EventSelectionCandidate[],
   stored?: { event_id: string; menu_json: string | null },
 ) {
-  const menu = readPendingEventMenu(stored?.menu_json ?? null);
+  const savedMenu = readPendingEventMenu(stored?.menu_json ?? null, 0);
+  const menu = savedMenu && savedMenu.expiresAt > Date.now() ? savedMenu : undefined;
   const button = EVENT_QUICK_REPLY.exec(text);
   const number = button ? Number(button[2]) : readEventSelectionNumber(text);
-  const selected = stored && !stored.menu_json && candidates.find(event => event.id === stored.event_id);
+  const selectedId = stored?.menu_json ? savedMenu?.previousEventId : stored?.event_id;
+  const selected = candidates.find(event => event.id === selectedId);
   const change = text === CHANGE_EVENT_QUICK_REPLY || isChangeEventCommand(text);
   if (button && button[1] !== menu?.token) {
-    if (selected) return { kind: "ignore" } as const;
+    if (selected && !menu) return { kind: "ignore" } as const;
     return menu ? { kind: "clarify", request: menu.request } as const : { kind: "menu", request: "" } as const;
   }
   if (candidates.length === 1 && !stored?.menu_json && !change) {
     return { kind: "continue", eventId: candidates[0].id } as const;
   }
-  if (change) return { kind: "menu", request: "" } as const;
+  if (change) return selected
+    ? { kind: "alternatives", eventIds: candidates.map(event => event.id), previousEventId: selected.id } as const
+    : { kind: "menu", request: "" } as const;
+  const wantsAnother = /^(?:(?:งั้น|ถ้าอย่างนั้น)\s*)?(?:ขอ(?:เลือก|ไป|ลงทะเบียน)?|เอา|เปลี่ยน(?:ไป|เป็น)?|สลับ(?:ไป|เป็น)?)\s*(?:อีก)?(?:งาน|ที่|กิจกรรม)(?:อื่น)?\s*(?:แทน|ได้ไหม)?$|^(?:(?:then|actually)\s+)?(?:the other|another|a different)\s+event(?:\s+instead)?[.!?]?$/iu;
+  if (selected && wantsAnother.test(withoutPoliteness(text))) {
+    const alternatives = candidates.filter(event => event.id !== selected.id);
+    if (alternatives.length === 1) return { kind: "chosen", event: alternatives[0], request: menu?.request ?? "" } as const;
+    if (alternatives.length > 1) return { kind: "alternatives", eventIds: alternatives.map(event => event.id), previousEventId: selected.id } as const;
+    if (!menu) return { kind: "menu", request: "" } as const;
+  }
   const asks = number === undefined && asksAboutEvent(text);
   const matches = number === undefined ? namedEventMatches(text, candidates)
     : candidates.filter(event => event.id === menu?.eventIds[number - 1]);
   if (matches.length === 1) {
-    if (selected?.id === matches[0].id) return { kind: "continue", eventId: selected.id } as const;
+    if (selected?.id === matches[0].id && (!menu || asks || (!button && number === undefined && !isStandaloneEventReference(text, selected)))) {
+      return { kind: "continue", eventId: selected.id } as const;
+    }
     if (selected && !asks && number === undefined && !isStandaloneEventReference(text, matches[0])) {
       return { kind: "continue", eventId: selected.id } as const;
     }
     return { kind: "chosen", event: matches[0], request: asks ? text.slice(0, 8000) : menu?.request ?? "" } as const;
+  }
+  if (selected && savedMenu && number !== undefined && (!menu || menu.eventIds[number - 1] && !matches.length)) {
+    const options = candidates.filter(event => event.id !== selected.id || savedMenu.eventIds.includes(event.id));
+    return { kind: "alternatives", eventIds: (options.length ? options : candidates).map(event => event.id), previousEventId: selected.id } as const;
+  }
+  if (menu && number !== undefined && !matches.length) {
+    if (menu.eventIds[number - 1]) return { kind: "menu", request: menu.request } as const;
+    return { kind: "clarify", request: menu.request } as const;
   }
   const needsEvent = asks || matches.length > 1 || number !== undefined;
   if (selected && !(matches.length === 0 && needsEvent && number === undefined && /(?:งานไหน|งานอะไร|มีงาน|which event|what events?)/i.test(text))) {
@@ -173,10 +195,6 @@ export function resolveEventMenuTurn(
   }
   if (!needsEvent) return { kind: "general" } as const;
   const request = asks ? text.slice(0, 8000) : menu?.request ?? "";
-  if (menu && number !== undefined && menu.eventIds[number - 1] &&
-      !candidates.some(event => event.id === menu.eventIds[number - 1])) {
-    return { kind: "menu", request } as const;
-  }
   return menu ? { kind: "clarify", request } as const : { kind: "menu", request } as const;
 }
 

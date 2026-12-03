@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.51",date:"2026-12-03",title:"Messenger event selection with multiple events",features:["Switch directly when only one other event is available","Keep the current event while asking which alternative to choose","Use the displayed menu order for numbered replies"]},
   {version:"0.11.50",date:"2026-12-03",title:"Messenger event switching",features:["Switch events from an explicit Thai question or registration request","Continue the request in the newly selected event"]},
   {version:"0.11.49",date:"2026-12-03",title:"Event room change policies",features:["Set upgrade and downgrade permissions for each event","Choose whether downgrades are allowed after payment verification","Allow room changes by default"]},
   {version:"0.11.48",date:"2026-12-03",title:"Customer slip scan results",features:["See the total scanned from uploaded slips","Compare the scanned total with the amount due","Get guidance when the amounts differ"]},

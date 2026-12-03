@@ -5642,18 +5642,20 @@ async function resolveFacebookEventForSender(
       : { eventId: turn.event.id, responseText: buildEventSelectedMessage(turn.event.name, text.startsWith("JAD108_EVENT:") ? "" : text), selectionCompleted: true };
   }
 
+  const displayed = turn.kind === "alternatives" ? candidates.filter(event => turn.eventIds.includes(event.id)) : candidates;
+  const request = turn.kind === "alternatives" ? "" : turn.request;
   const menu: PendingEventMenu & { token: string } = {
-    eventIds: candidates.map(event => event.id),
-    request: turn.request,
+    eventIds: displayed.map(event => event.id),
+    request,
     expiresAt: Date.now() + 30 * 60_000,
     token: randomUUID(),
+    ...(turn.kind === "alternatives" ? { previousEventId: turn.previousEventId } : {}),
   };
-  // The pending row uses an assigned event as its foreign-key anchor. A choice is active only when menu_json is null.
-  await appDb.setChannelSenderEventSelection(channel.id, senderId, candidates[0].id, JSON.stringify(menu));
-  const languageText = turn.request || (text.startsWith("JAD108_") ? "" : text);
+  await appDb.setChannelSenderEventSelection(channel.id, senderId, menu.previousEventId ?? displayed[0].id, JSON.stringify(menu));
+  const languageText = request || (text.startsWith("JAD108_") ? "" : text);
   return {
-    responseText: buildEventSelectionPrompt(candidates, languageText),
-    quickReplies: buildEventQuickReplies(candidates, menu.token),
+    responseText: buildEventSelectionPrompt(displayed, languageText),
+    quickReplies: buildEventQuickReplies(displayed, menu.token),
   };
 }
 
