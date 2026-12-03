@@ -1,3 +1,4 @@
+import { findDuplicateRegistration, normalizeRegistrationNamePart } from "../registrationDuplicate";
 import { claimPaidSlipScan, finishPaidSlipScan, pendingPaidSlipScansSql, PAID_SLIP_SCAN_LEASE_MS, type PaidSlipScan, type PaidSlipScanTarget } from "./paidRegistration";
 import { eventModelAssignmentsSql, mapLlmUsageModelSummaryRow, mapLlmUsageTotalsRow } from "./readModels";
 import type { PaidCarpoolUpdate } from "../carpoolPlan";
@@ -121,16 +122,6 @@ function generateEntityId(prefix: string) {
 function parseRegistrationLimit(value: unknown) {
   const parsed = Number.parseInt(String(value ?? "").trim(), 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
-
-function normalizeRegistrationNamePart(value: unknown) {
-  return String(value ?? "")
-    .trim()
-    .replace(/\s+/g, " ");
-}
-
-function normalizeRegistrationNameKey(firstName: unknown, lastName: unknown) {
-  return `${normalizeRegistrationNamePart(firstName).toLowerCase()}|${normalizeRegistrationNamePart(lastName).toLowerCase()}`;
 }
 
 function isTruthySettingValue(value: unknown) {
@@ -1391,21 +1382,20 @@ export class PostgresAppDatabase implements AppDatabase {
         return { statusCode: 409, content: { error: "paid_registration_required" } };
       }
 
-      const activeRowsResult = await client.query<{ id: string; first_name: string; last_name: string }>(
-        "SELECT id, first_name, last_name FROM registrations WHERE event_id = $1 AND status != 'cancelled'",
+      const activeRowsResult = await client.query<{ id: string; first_name: string; last_name: string; phone: string | null; email: string | null }>(
+        "SELECT id, first_name, last_name, phone, email FROM registrations WHERE event_id = $1 AND status != 'cancelled'",
         [eventId],
       );
       const activeRows = activeRowsResult.rows || [];
 
       if (enforceUniqueName) {
-        const nameKey = normalizeRegistrationNameKey(firstName, lastName);
-        const duplicate = activeRows.find((row) => normalizeRegistrationNameKey(row.first_name, row.last_name) === nameKey);
+        const duplicate = findDuplicateRegistration({ first_name: firstName, last_name: lastName, phone, email }, activeRows);
         if (duplicate?.id) {
           await client.query("ROLLBACK");
           return {
             statusCode: 409,
             content: {
-              error: "An attendee with this first and last name is already registered for this event",
+              error: "An attendee with matching registration details is already registered for this event",
               duplicate_registration_id: String(duplicate.id || "").trim().toUpperCase(),
             },
           };

@@ -13061,9 +13061,9 @@ async function generateBotReplyForSender(
         "Registration limit reached": ["ที่นั่งเต็มแล้วค่ะ", "This event is full."],
         "Registration has closed": ["ปิดรับลงทะเบียนแล้วค่ะ", "Registration has closed."],
         "Registration has not started yet": ["ยังไม่เปิดรับลงทะเบียนค่ะ", "Registration has not opened yet."],
-        "An attendee with this first and last name is already registered for this event": [
-          "มีชื่อและนามสกุลนี้ในรายชื่อแล้วค่ะ หากต้องการตรวจสอบรายการ กรุณาติดต่อผู้จัดงาน",
-          "This name is already registered. Please contact the organizer to check the registration.",
+        "An attendee with matching registration details is already registered for this event": [
+          "พบรายการลงทะเบียนเดิมที่ตรงกับข้อมูลนี้ค่ะ หากต้องการตรวจสอบรายการ กรุณาติดต่อผู้จัดงาน",
+          "A matching registration already exists. Please contact the organizer to check the registration.",
         ],
       } as Record<string, [string, string]>)[error];
       if (reason) return { text: reason[thai ? 0 : 1], ticketRegistrationIds: [] };

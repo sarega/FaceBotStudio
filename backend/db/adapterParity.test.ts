@@ -42,13 +42,23 @@ async function exerciseAdapter(db: AppDatabase, addForeignOrganization: () => Pr
   await db.updateEvent(freeEvent.id, { status: "active" });
   const free = await db.createRegistration(freeInput);
   assert.ok(free.statusCode >= 200 && free.statusCode < 300, JSON.stringify(free.content));
-  await db.createRegistration(freeInput);
+  const duplicate = await db.createRegistration(freeInput);
+  assert.equal(duplicate.statusCode, 409);
+  const misspelled = await db.createRegistration({
+    ...freeInput, sender_id: "another-session", last_name: "Gues", phone: "+66 81-234-5678", email: "FREE@example.com",
+  });
+  assert.equal(misspelled.statusCode, 409);
+  assert.equal(misspelled.content.duplicate_registration_id, free.content.id);
   const registrations = await db.searchRegistrations({ eventIds: [freeEvent.id], query: "Free", limit: 10 });
   assert.equal(registrations.length, 1);
   assert.equal(await db.setRegistrationSmsConsent(registrations[0].id, true, "fixture"), true);
   assert.ok((await db.getRegistrationById(registrations[0].id))?.sms_opt_in_at);
   assert.equal(await db.updateRegistrationStatus(registrations[0].id, "cancelled"), true);
   assert.equal((await db.getRegistrationCountsByEvent(freeEvent.id))[0].cancelled, 1);
+  const sharedContact = await db.createRegistration({
+    ...freeInput, sender_id: "shared-contact-attendee", first_name: "Another", last_name: "Guest",
+  });
+  assert.equal(sharedContact.statusCode, 200);
 
   const customer = await db.createCustomerAccount({
     email: "adapter-parity@example.com", normalized_email: "adapter-parity@example.com",

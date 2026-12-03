@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.53 - 2026-12-03
+
+- When duplicate-name protection is enabled, prevent another free registration for the same event if both contact details match and the name differs by one character.
+
 ## 0.11.52 - 2026-12-03
 
 - Increase the price of a confirmed booking while a supplemental slip is awaiting review. Keep existing payments and slips and review the supplemental slip against the updated balance.
