@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.52 - 2026-12-03
+
+- Increase the price of a confirmed booking while a supplemental slip is awaiting review. Keep existing payments and slips and review the supplemental slip against the updated balance.
+
 ## 0.11.51 - 2026-12-03
 
 - Resolve requests for another Messenger event when only one alternative is available. Show other active events when clarification is needed, and keep the current event until a new choice is made.

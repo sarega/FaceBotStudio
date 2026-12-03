@@ -40,7 +40,7 @@ const errorLabels: Record<string, Copy> = {
   coupon_expired: ["คูปองนี้หมดอายุแล้ว", "This coupon has expired."],
   coupon_exhausted: ["คูปองนี้ถึงโควตาการใช้แล้ว", "The coupon usage limit has been reached."],
   coupon_already_applied: ["ใบจองนี้ใช้คูปองแล้ว", "This booking already has a coupon."],
-  pending_supporting_proof: ["กรุณาตรวจสลิปที่แนบไว้ก่อนแก้ราคา", "Review the attached slip before changing the price."],
+  pending_supporting_proof: ["ขณะมีสลิปส่วนต่างรอตรวจ สามารถเพิ่มราคาได้ กรุณาตรวจสลิปก่อนลดราคา", "While a supplemental slip is pending, prices can be increased. Review the slip before reducing the price."],
   invalid_price_correction: ["ราคาใหม่ต้องแตกต่างจากราคาเดิมและมากกว่าศูนย์", "New price must differ from the current price and be positive."],
   credit_changed: ["เครดิตเดิมถูกใช้ไปแล้ว ให้สร้างใบจองใหม่", "The original credit is no longer available. Create a new booking."],
   booking_not_found: ["ไม่พบใบจอง", "Booking not found."],
@@ -212,7 +212,9 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
   const actions = bookingStatus === "expired" ? ["reinstate"] :
     booking?.state === "confirmed" && booking.payment_state === "verified"
       ? booking.cash_confirmed || booking.total_minor > (booking.balance_due_minor ?? 0)
-        ? [...(booking.pending_proofs ? [] : ["correct_price", ...(hasRoomPreference ? ["adjust_room"] : []), ...(Number(booking.surplus_minor)>0?["settle_surplus"]:[])]),
+        ? [...(hasRoomPreference && booking.pending_proofs ? ["adjust_room"] : []),
+          ...(booking.cash_confirmed || !booking.pending_proofs ? ["correct_price"] : []),
+          ...(booking.pending_proofs ? [] : [...(hasRoomPreference ? ["adjust_room"] : []), ...(Number(booking.surplus_minor)>0?["settle_surplus"]:[])]),
           ...(booking.balance_due_minor > 0 && !booking.pending_proofs ? ["payment_notice"] : []),
           ...(booking.checked_in || booking.balance_due_minor > 0 || booking.pending_proofs || Number(booking.settled_surplus_minor)>0 || Number(booking.surplus_minor)>0 ? [] : ["refund", "credit"])]
         : booking.credit_used_minor > 0 && !booking.checked_in ? ["credit"] : [] :
@@ -277,7 +279,9 @@ export function PaidBookingOperations({ eventId, apiFetch, onChange, language, b
             <label>{t("ผู้เข้าร่วม","Attendee")}<select required className={input} value={attendee?.id||""} onChange={e=>setAttendeeId(e.target.value)}>{booking.attendee_prices.map(item=><option key={item.id} value={item.id}>{item.first_name} {item.last_name} · {money.format(item.unit_minor/100)}</option>)}</select></label>
             <label>{t("ประเภทห้องใหม่","New room preference")}<select key={attendee?.id} required name="room_preference" className={input} defaultValue={attendee?.registration_answers?.room_preference||""}><option value="">{t("เลือกห้อง","Choose room")}</option>{booking.registration_fields?.find(f=>f.key==="room_preference"&&f.scope==="attendee")?.options?.map(option=><option key={option}>{option}</option>)}</select></label>
             <label>{t("ราคาใหม่ต่อคน (บาท)","New attendee price (THB)")}<input key={attendee?.id} type="number" name="unit_price" min="0" step="0.01" required className={input} defaultValue={Number(attendee?.unit_minor||0)/100}/></label>
-            <p className="text-xs sm:col-span-2">{booking.state === "verification_pending"
+            <p className="text-xs sm:col-span-2">{booking.state === "confirmed" && booking.pending_proofs
+              ? t("หลังเพิ่มราคา ให้ตรวจและอนุมัติสลิปเดิมเป็นค่าส่วนต่าง", "After increasing the price, review the existing slip as payment of the balance.")
+              : booking.state === "verification_pending"
               ? t("บันทึกแล้วให้ตรวจยอดโอนจริงในสลิปเดิมเทียบกับยอดใบจองใหม่ก่อนอนุมัติ", "After saving, check the actual transfer on the original slip against the new booking total before approving.")
               : t("ราคานี้ปรับยอดใบจอง ส่วนเกินจะรอดำเนินการ สลิปและ QR เดิมไม่เปลี่ยน","This adjusts booking value. Surplus remains pending; original slip and QR are retained.")}</p>
           </>}

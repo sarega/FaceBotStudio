@@ -1064,6 +1064,42 @@ test("confirmed room downgrade preserves evidence and settles surplus independen
   assert.equal(daily.length,2);
   assert.equal(daily.reduce((n,r)=>n+Number(r.amount_minor),0),940000);
 
+  const third = await db.createPaidBooking({
+    eventId: event.id, customerId: customer.id, pricingVersion: 4, key: "top-up-booking", contact: { name: "Buyer" },
+    receiver: { id: "0812345678", name: "Organizer", profileVersion: 1 },
+    attendees: [{ categoryId: "adult", firstName: "Topup", lastName: "Guest", answers: { room_preference: "Twin" } }],
+  });
+  const firstPayment = await db.submitPaidProof({
+    eventId: event.id, customerId: customer.id, bookingId: third.id, key: "top-up-original", version: 1,
+    method: "promptpay", claimedMinor: 340000, claimedTransferMs: Date.now(), reference: "TOPUP-ORIGINAL",
+    mime: "image/png", content: Buffer.from("top-up original slip"),
+  });
+  const verify = { eventId: event.id, organizationId, bookingId: third.id, reviewerId: "staff", decision: "approve" as const, reason: "Bank verified" };
+  const originalVerified = await db.reviewPaidProof({ ...verify, attemptId: firstPayment.attempt_id, version: firstPayment.version, key: "top-up-verify-original" });
+  const topUpImage = Buffer.from("top-up supplemental slip");
+  const topUp = await db.submitPaidProof({
+    eventId: event.id, bookingId: third.id, staff: { organizationId, actorId: "staff" }, key: "top-up-supplemental", version: originalVerified.version,
+    method: "promptpay", claimedMinor: 130000, claimedTransferMs: Date.now(), reference: "TOPUP-SUPPLEMENTAL",
+    mime: "image/png", content: topUpImage,
+  });
+  assert.equal(topUp.status, "confirmed");
+  const topUpDetail = await db.readOwnedPaidBooking(event.id, third.id, customer.id);
+  const topUpAttendee = (topUpDetail!.attendees as { id: string }[])[0];
+  const originalQr = await db.readPaidCredential(event.id, third.id, topUpAttendee.id, customer.id);
+  const updateRoom = {
+    ...base, bookingId: third.id, key: "top-up-change-room", version: topUp.version, action: "adjust_room" as const,
+    attendeeId: topUpAttendee.id, answerKey: "room_preference" as const, answerValue: "Single", unitMinor: 470000,
+  };
+  await assert.rejects(db.managePaidBooking({ ...updateRoom, key: "top-up-reduce", unitMinor: 330000 }), /pending_supporting_proof/);
+  const repriced = await db.managePaidBooking(updateRoom);
+  assert.equal(repriced.total_minor, 470000);
+  assert.equal(repriced.balance_due_minor, 130000);
+  assert.deepEqual((await db.readPaidProof(event.id, third.id, topUp.attempt_id, organizationId))?.content, topUpImage);
+  await db.reviewPaidProof({ ...verify, attemptId: topUp.attempt_id, version: repriced.version, key: "top-up-verify-supplemental" });
+  const paidInFull = await db.readOwnedPaidBooking(event.id, third.id, customer.id);
+  assert.equal(paidInFull?.balance_due_minor, 0);
+  assert.equal(paidInFull?.pending_proofs, 0);
+  assert.equal(await db.readPaidCredential(event.id, third.id, topUpAttendee.id, customer.id), originalQr);
 
  }finally{await db.close();}
 });

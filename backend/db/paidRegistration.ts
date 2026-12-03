@@ -1645,7 +1645,8 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
   }else if(action==="adjust_room"){
     const reviewingFirstPayment = previous === "verification_pending" &&
       ["proof_submitted", "underpaid"].includes(payment) && Number(booking.pending_proofs) > 0 && Number(booking.paid_minor) === 0;
-    if (!reviewingFirstPayment && (previous !== "confirmed" || payment !== "verified" || Number(booking.pending_proofs) > 0)) {
+    const confirmed = previous === "confirmed" && payment === "verified";
+    if (!reviewingFirstPayment && !confirmed) {
       throw new PaidBookingError("state_conflict");
     }
     const fields=yield* readPaidSeminarForm(eventId);
@@ -1658,6 +1659,7 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
     if(!answers)throw new PaidBookingError("invalid_seminar_answers");
     const oldUnit=Number(attendee.unit_minor);
     const delta=unitMinor!-oldUnit;
+    if (confirmed && Number(booking.pending_proofs) > 0 && delta <= 0) throw new PaidBookingError("pending_supporting_proof");
     const total=Number(booking.total_minor)+delta;
     if(!Number.isSafeInteger(total)||total<0||total>2147483647)throw new PaidBookingError("invalid_total");
     if (reviewingFirstPayment && total === 0) throw new PaidBookingError("invalid_total");
@@ -1800,9 +1802,6 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
     }
     auditReason = `${auditReason.slice(0, 850)} · attendee ${attendeeId}`;
   } else if (action === "correct_price") {
-    if (Number(booking.balance_due_minor) === 0 && Number(booking.pending_proofs) > 0) {
-      throw new PaidBookingError("pending_supporting_proof");
-    }
     if (previous !== "confirmed" || payment !== "verified" || Number(booking.paid_minor) <= 0) {
       throw new PaidBookingError("state_conflict");
     }
@@ -1812,6 +1811,7 @@ export function* managePaidBooking(input: PaidAdminAction): PaidCommand<{ status
     if (!attendee) throw new PaidBookingError("invalid_admin_action");
     const oldUnit = Number(attendee.unit_minor);
     const delta = unitMinor! - oldUnit;
+    if (Number(booking.pending_proofs) > 0 && delta <= 0) throw new PaidBookingError("pending_supporting_proof");
     const total = Number(booking.total_minor) + delta;
     if (delta === 0 || total < 0 || total > 2_147_483_647) throw new PaidBookingError("invalid_price_correction");
     const attendeeContact = JSON.parse(String(attendee.contact_json ?? "{}"));
