@@ -5,7 +5,7 @@ import { AttendeePhoneEditor } from "../../../components/AttendeePhoneEditor";
 import { PaidTransferReportExport } from "../../reports/components/PaidTransferReportExport";
 import { RegistrationSectionHeader } from "./RegistrationSectionHeader";
 import { BookingPaymentDeadline } from "./BookingPaymentDeadline";
-import { getRosterStatus, RegistrationStatusTag } from "./RegistrationStatusTag";
+import { getRosterStatus, PaymentBalanceTag, RegistrationStatusTag } from "./RegistrationStatusTag";
 import { PaidBookingOperations, type BookingEditRequest } from "./PaidBookingOperations";
 import { PaidProofForm } from "../../../components/PaidProofForm";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -32,6 +32,8 @@ type Review = {
   claimed_minor: number | null;
   proof_id: string | null;
   balance_due_minor: number;
+  surplus_minor?: number;
+  verified_cash_minor?: number;
   coupon_code?: string | null;
   coupon_discount_minor?: number | null;
   booking_state: string;
@@ -63,13 +65,26 @@ function BookingContact({ review, name, language, apiFetch, onOpenCustomer }: {
   review: Review; name: string; language: "th" | "en"; apiFetch: ApiFetch; onOpenCustomer?: (id: string) => void;
 }) {
   const t = (th: string, en: string) => language === "th" ? th : en;
-  const [compose, setCompose] = useState(false);
+  const [compose, setCompose] = useState<"contact" | "balance" | null>(null);
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState("");
   const command = useRef<{ body: string; key: string } | undefined>(undefined);
   const email = review.customer_email?.trim();
   const phone = review.customer_phone?.trim();
   const dial = phone?.replace(/[^+0-9]/g, "");
+  const surplus = review.surplus_minor ?? 0;
+  const due = review.balance_due_minor;
+  const money = (minor: number) => new Intl.NumberFormat(language === "th" ? "th-TH" : "en-GB",
+    { style: "currency", currency: "THB" }).format(minor / 100);
+  const balanceSubject = t("แจ้งยอดชำระใบจอง", "Booking payment update") + ` · ${review.event_name}`;
+  const balanceMessage = [
+    t("เลขอ้างอิงใบจอง", "Booking reference") + ` ${review.booking_reference}`,
+    t("ยอดตามใบจอง", "Booking total") + ` ${money(review.total_minor)}`,
+    t("ยอดรับที่ตรวจสอบแล้ว", "Verified payments received") + ` ${money(review.verified_cash_minor ?? 0)}`,
+    surplus > 0
+      ? t(`มียอดชำระเกินรอจัดการ ${money(surplus)} ผู้จัดงานจะแจ้งขั้นตอนคืนเงินให้ทราบ`, `Your outstanding overpayment is ${money(surplus)}. The organizer will confirm the refund arrangements.`)
+      : t(`ยอดคงเหลือที่ต้องชำระ ${money(due)} หากส่งสลิปแล้ว กรุณารอผู้จัดงานตรวจสอบก่อนโอนเพิ่ม`, `Your outstanding balance is ${money(due)}. If you have already submitted a slip, please wait for review before paying again.`),
+  ].join("\n");
   const copy = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -98,11 +113,13 @@ function BookingContact({ review, name, language, apiFetch, onOpenCustomer }: {
       <dt>{t("รหัสบัญชี", "Account ID")}</dt><dd className="chat-selectable break-all text-xs">{review.customer_id}</dd>
     </dl>
     <div className="flex flex-wrap gap-2">
-      {email && <button type="button" className={toolbarControl} aria-expanded={compose} disabled={sending}
-        onClick={() => { setCompose(open => !open); setStatus(""); }}>{compose ? t("ปิดร่างอีเมล", "Close email draft") : t("เขียนอีเมลใน Jad108", "Write email in Jad108")}</button>}
+      {email && <button type="button" className={toolbarControl} aria-expanded={!!compose} disabled={sending}
+        onClick={() => { setCompose(open => open ? null : "contact"); setStatus(""); }}>{compose ? t("ปิดร่างอีเมล", "Close email draft") : t("เขียนอีเมลใน Jad108", "Write email in Jad108")}</button>}
+      {email && (surplus > 0 || due > 0) && <button type="button" className={toolbarControl} disabled={sending || compose === "balance"}
+        onClick={() => { setCompose("balance"); setStatus(""); }}>{t("แจ้งยอดทางอีเมล", "Email payment update")}</button>}
       {onOpenCustomer && <button type="button" className={toolbarControl} onClick={() => onOpenCustomer(review.customer_id)}>{t("เปิดบัญชีลูกค้า", "View customer account")}</button>}
     </div>
-    {compose && <form className="grid gap-2" onSubmit={async event => {
+    {compose && <form key={compose} className="grid gap-2" onSubmit={async event => {
       event.preventDefault();
       if (sending) return;
       const data = new FormData(event.currentTarget);
@@ -122,7 +139,7 @@ function BookingContact({ review, name, language, apiFetch, onOpenCustomer }: {
           }
           throw new Error("Send failed");
         }
-        setCompose(false);
+        setCompose(null);
         command.current = undefined;
         setStatus(t("ส่งอีเมลแล้ว", "Email sent"));
       } catch {
@@ -132,8 +149,8 @@ function BookingContact({ review, name, language, apiFetch, onOpenCustomer }: {
       }
     }}>
       <p>{t("ถึง", "To")} <span className="chat-selectable break-all">{email}</span></p>
-      <label className="grid gap-1">{t("หัวข้อ", "Subject")}<input required maxLength={180} name="subject" className="rounded border p-2" /></label>
-      <label className="grid gap-1">{t("ข้อความ", "Message")}<textarea required maxLength={4000} name="message" rows={4} className="rounded border p-2" /></label>
+      <label className="grid gap-1">{t("หัวข้อ", "Subject")}<input required maxLength={180} name="subject" defaultValue={compose === "balance" ? balanceSubject.slice(0, 180) : ""} className="rounded border p-2" /></label>
+      <label className="grid gap-1">{t("ข้อความ", "Message")}<textarea required maxLength={4000} name="message" defaultValue={compose === "balance" ? balanceMessage : ""} rows={5} className="rounded border p-2" /></label>
       <button disabled={sending} className={toolbarControl + " registration-admin-control-primary justify-self-start"}>{sending ? t("กำลังส่ง…", "Sending…") : t("ส่งอีเมล", "Send email")}</button>
     </form>}
     <p role="status">{status}</p>
@@ -897,7 +914,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                 </span>
               </span>
               <span className="min-w-0 space-y-1">
-                <span className="flex flex-wrap items-center gap-1"><SlipStatus review={review} language={language}/>{hasFlag&&<span className="registration-payment-flag">{scanMismatch || review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}</span>
+                <span className="flex flex-wrap items-center gap-1"><SlipStatus review={review} language={language}/><PaymentBalanceTag surplus={review.surplus_minor} due={review.balance_due_minor} language={language} />{hasFlag&&<span className="registration-payment-flag">{scanMismatch || review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}</span>
                 <BookingPaymentDeadline status={bookingStatus} dueMs={review.due_ms} language={language}
                   onExpired={() => setElapsedDeadlines(current => ({ ...current, [review.booking_id]: review.due_ms }))} />
               </span>
@@ -915,6 +932,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                       {t("รอชำระส่วนต่าง", "Additional payment due")}
                     </span>}
                   <span className="wrap-anywhere text-slate-600">{bookingLabel} {review.booking_reference}</span>
+                  <PaymentBalanceTag surplus={review.surplus_minor} due={review.balance_due_minor} language={language} />
                 </div>
                 <BookingContact review={review} name={customerName} language={language} apiFetch={apiFetch} onOpenCustomer={onOpenCustomer} />
                 <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
@@ -982,6 +1000,10 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 wrap-anywhere text-slate-700 [&>dt]:text-slate-600">
                   <dt>{t("ยอดรวมใบจอง", "Booking total")}</dt>
                   <dd className="font-semibold">{money.format(review.total_minor / 100)}</dd>
+                  {!!review.verified_cash_minor && <>
+                    <dt>{t("ยอดรับที่ตรวจสอบแล้ว", "Verified payments received")}</dt>
+                    <dd className="font-semibold">{money.format(review.verified_cash_minor / 100)}</dd>
+                  </>}
                   {review.coupon_code && review.coupon_discount_minor != null && <>
                     <dt>{t("คูปอง", "Coupon")}</dt>
                     <dd className="font-semibold">{review.coupon_code} · −{money.format(review.coupon_discount_minor / 100)}</dd>

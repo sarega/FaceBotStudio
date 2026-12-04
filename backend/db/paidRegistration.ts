@@ -56,6 +56,8 @@ const settledSurplus = `COALESCE((SELECT SUM(amount_minor) FROM paid_surplus_set
 const confirmedCashPayment = `b.state='confirmed' AND b.payment_state='verified' AND ${verifiedCash}>0`;
 const confirmedBalance = `CASE WHEN b.state='confirmed' AND b.payment_state='verified'
   AND b.total_minor>${verifiedCash}-${settledSurplus} THEN b.total_minor-${verifiedCash}+${settledSurplus} ELSE 0 END`;
+const confirmedSurplus = `CASE WHEN b.state='confirmed' AND b.payment_state='verified'
+  AND ${verifiedCash}>b.total_minor+${settledSurplus} THEN ${verifiedCash}-b.total_minor-${settledSurplus} ELSE 0 END`;
 
 // An amount warning is evidence for staff review, not proof of an incorrect bank transfer.
 const paymentAmountMismatch = `(
@@ -1285,6 +1287,7 @@ export function* listPaidReviewQueue(
        CASE WHEN b.state='awaiting_payment' AND b.due_ms<=? THEN 'expired' ELSE b.state END AS booking_state,
        CASE WHEN ${confirmedCashPayment} THEN 1 ELSE 0 END AS cash_confirmed,
        b.event_id,b.customer_id,b.created_ms AS booking_created_ms,b.due_ms,${confirmedBalance} AS balance_due_minor,
+       ${verifiedCash} AS verified_cash_minor,${confirmedSurplus} AS surplus_minor,
        ${paymentAmountMismatch} AS amount_mismatch, ${bookingPaymentWarning} AS payment_warning,
        ${appliedCouponFields},
        e.name AS event_name,c.first_name AS customer_first_name,c.last_name AS customer_last_name,
@@ -1307,10 +1310,11 @@ export function* listPaidReviewQueue(
        (b.state='verification_pending' AND a.id IS NOT NULL)
        OR (a.id IS NOT NULL AND ${confirmedCashPayment})
        OR ${confirmedBalance}>0
+       OR ${confirmedSurplus}>0
        OR ${bookingPaymentWarning}
        OR (b.state='awaiting_payment' AND b.due_ms>? AND es.payment_mode='external_manual')
      )`}
-     ORDER BY CASE WHEN a.id IS NOT NULL THEN 0 WHEN ${bookingPaymentWarning} THEN 1 ELSE 2 END,
+     ORDER BY CASE WHEN a.id IS NOT NULL THEN 0 WHEN ${bookingPaymentWarning} OR ${confirmedSurplus}>0 OR ${confirmedBalance}>0 THEN 1 ELSE 2 END,
        COALESCE(a.created_ms,b.created_ms) ${direction},b.id ${direction},a.id ${direction} LIMIT 21 OFFSET ?`,
     now, eventId, reference || now, offset,
   );
@@ -1368,7 +1372,7 @@ export function* listPaidReviewQueue(
       ...row, proofs: pendingProofs,
       previous_proofs: uploadedProofs.filter(proof => !pendingProofs.includes(proof)),
       coupon_discount_minor: row.coupon_discount_minor == null ? null : Number(row.coupon_discount_minor),
-      amount_mismatch: Number(row.amount_mismatch) === 1, payment_warning: Number(row.payment_warning) === 1, cash_confirmed: Number(row.cash_confirmed) === 1, balance_due_minor: Number(row.balance_due_minor), receiver_last_four: String(receiver_id ?? "").slice(-4), total_minor: Number(row.total_minor),
+      amount_mismatch: Number(row.amount_mismatch) === 1, payment_warning: Number(row.payment_warning) === 1, cash_confirmed: Number(row.cash_confirmed) === 1, balance_due_minor: Number(row.balance_due_minor), verified_cash_minor: Number(row.verified_cash_minor), surplus_minor: Number(row.surplus_minor), receiver_last_four: String(receiver_id ?? "").slice(-4), total_minor: Number(row.total_minor),
       attendees: bookingAttendees, attendee_names: bookingAttendees.map(attendee => attendee.name),
       attendee_count: bookingAttendees.length, matching_proofs: Number(row.matching_proofs),
       claimed_minor: row.claimed_minor == null ? null : Number(row.claimed_minor),
@@ -1929,6 +1933,7 @@ export function* listPaidAttendeeRoster(eventId:string,limit=10000,includeReport
        b.total_minor AS booking_total_minor,
        EXISTS (SELECT 1 FROM paid_attendee_price_flags f WHERE f.attendee_id=a.id) AS price_flagged,
        ${bookingPriceFlag} AS booking_price_flagged, ${paymentAmountMismatch} AS amount_mismatch, ${bookingPaymentWarning} AS payment_warning, ${confirmedBalance} AS balance_due_minor,
+       ${confirmedSurplus} AS surplus_minor,
        ${includeReportFields ? `
          ${appliedCouponFields},
          ${verifiedCash} AS verified_cash_minor,
@@ -1975,6 +1980,7 @@ export function* listPaidAttendeeRoster(eventId:string,limit=10000,includeReport
       ordinal:Number(row.ordinal),unit_minor:Number(row.unit_minor),
       booked_ms:Number(row.booked_ms),due_ms:Number(row.due_ms),
       booking_total_minor:Number(row.booking_total_minor),
+      balance_due_minor:Number(row.balance_due_minor),surplus_minor:Number(row.surplus_minor),
       pending_slip_minor:row.pending_slip_minor == null ? null : Number(row.pending_slip_minor),
       checked_in_ms:row.checked_in_ms==null?null:Number(row.checked_in_ms),
       cancelled_ms:row.cancelled_ms==null?null:Number(row.cancelled_ms),

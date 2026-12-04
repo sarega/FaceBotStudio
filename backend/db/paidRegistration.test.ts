@@ -1120,12 +1120,19 @@ test("confirmed room downgrade preserves evidence and settles surplus independen
   assert.equal(Number(overpaidAdmin?.total_minor), 340000);
   assert.equal(Number(overpaidAdmin?.verified_cash_minor), 430000);
   assert.equal(overpaidAdmin?.surplus_minor, 90000);
+  const refundQueue = await db.listPaidReviewQueue(event.id, organizationId, 0);
+  const refundRow = refundQueue.find(item => item.booking_reference === overpaid.reference);
+  assert.equal(refundRow?.surplus_minor, 90000);
+  assert.equal(refundRow?.verified_cash_minor, 430000);
+  assert.equal((await db.listPaidAttendeeRoster(event.id, organizationId))
+    .find(item => item.booking_reference === overpaid.reference)?.surplus_minor, 90000);
   const refund = await db.managePaidBooking({
     ...base, bookingId: overpaid.id, version: verifiedOverpayment.version, key: "overpaid-refund", action: "settle_surplus",
     settlementKind: "refund", settlementMinor: 90000, refundReference: "OVERPAID-REFUND",
   });
   assert.equal(refund.status, "confirmed");
   assert.equal((await db.readPaidAdminBooking(event.id, organizationId, overpaid.reference))?.surplus_minor, 0);
+  assert.equal((await db.listPaidReviewQueue(event.id, organizationId, 0, overpaid.reference))[0]?.surplus_minor, 0);
 
  }finally{await db.close();}
 });

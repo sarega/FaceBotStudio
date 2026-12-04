@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Check, Copy, Pencil, Flag } from "lucide-react";
 import { paidSeminarFields } from "../../../../backend/paidSeminarFields";
-import { RegistrationStatusTag, getRosterStatus } from "./RegistrationStatusTag";
+import { PaymentBalanceTag, RegistrationStatusTag, getRosterStatus } from "./RegistrationStatusTag";
 import type { AppLanguage } from "../../../lib/i18n";
 import type { PaidRosterPerson } from "./paidRosterTypes";
 import { BookingPaymentDeadline } from "./BookingPaymentDeadline";
@@ -169,6 +169,7 @@ export function PaidAttendeeRoster({people,total,onRefresh,language,onCancelBook
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>{person.first_name} {person.last_name}</span>
                   <RegistrationStatusTag status={status} language={language} />
+                  {!checkerMode && person.booking_state === "confirmed" && <PaymentBalanceTag surplus={person.surplus_minor} due={person.balance_due_minor} language={language} />}
                   {!checkerMode&&person.payment_warning&&<button type="button" className="registration-payment-flag" title={t("เปิดใบจองเพื่อตรวจสอบ","Open booking for review")} onClick={()=>onManageBooking?.(person.booking_reference)}><Flag size={14} fill="currentColor"/>{person.amount_mismatch?t("ยอดสลิปไม่ตรง","Amount mismatch"):person.booking_price_flagged?t("ปักธงราคา","Price flagged"):t("ต้องตรวจสอบ","Needs review")}</button>}
                 </div>
                 {!checkerMode && firstInBooking && <BookingPaymentDeadline status={status} dueMs={dueMs} language={language}

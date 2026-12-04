@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.57 - 2026-12-04
+
+- Highlight outstanding refunds and balances in slip review and the attendee roster. Prefill a payment update email with verified amounts for the booker.
+
 ## 0.11.56 - 2026-12-04
 
 - Enter the verified bank amount when approving a single initial booking slip so any overpayment appears as surplus without changing the booking price.

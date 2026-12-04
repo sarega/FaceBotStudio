@@ -1,5 +1,17 @@
 import type { AppLanguage } from "../../../lib/i18n";
 
+export function PaymentBalanceTag({ surplus = 0, due = 0, language }: { surplus?: number; due?: number; language: AppLanguage }) {
+  if (surplus <= 0 && due <= 0) return null;
+  const refund = surplus > 0;
+  const label = refund ? (language === "th" ? "รอคืน / จัดการ" : "Surplus pending")
+    : (language === "th" ? "ต้องเรียกเพิ่ม" : "Balance due");
+  const amount = new Intl.NumberFormat(language === "th" ? "th-TH" : "en-GB",
+    { style: "currency", currency: "THB" }).format((refund ? surplus : due) / 100);
+  return <span className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${refund ? "bg-violet-100 text-violet-900 dark:bg-violet-900 dark:text-violet-100" : "bg-rose-100 text-rose-900 dark:bg-rose-900 dark:text-rose-100"}`}>
+    {label} · {amount}
+  </span>;
+}
+
 export type RosterStatus = "confirmed" | "registered" | "checked-in" | "awaiting_payment" | "verification_pending" | "expired" | "cancelled" | "payment_exception";
 
 const labels: Record<RosterStatus, Record<AppLanguage, string>> = {
