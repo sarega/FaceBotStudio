@@ -891,6 +891,8 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
             review.booking_state === "verification_pending" || review.cash_confirmed || review.balance_due_minor > 0;
           const scannedTotal = scannedSlipTotal(review.proofs.map(proof => proof.scan?.amountMinor));
           const isSupporting = review.booking_state === "confirmed" && review.balance_due_minor === 0;
+          const hasSurplus = (review.surplus_minor ?? 0) > 0;
+          const hasBalanceAction = hasSurplus || review.balance_due_minor > 0;
           const scanMismatch = !isSupporting && scannedTotal != null && scannedTotal !== (review.balance_due_minor || review.total_minor);
           const hasFlag = review.payment_warning || scanMismatch || review.attendees.some(attendee => attendee.price_flagged);
           return <details key={review.booking_id} open={reference ? true : undefined} onToggle={event => {
@@ -904,7 +906,7 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
               return next;
             });
           }}
-            className="paid-review-item group/review rounded-lg border border-slate-200" data-payment-warning={hasFlag?"true":undefined}>
+            className={`paid-review-item group/review rounded-lg border border-slate-200 ${hasBalanceAction ? hasSurplus ? "border-l-4 border-l-violet-500" : "border-l-4 border-l-rose-500" : ""}`} data-payment-warning={hasFlag?"true":undefined}>
             <summary className="grid min-h-10 cursor-pointer list-none grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-lg px-2.5 py-2 text-sm focus-visible:outline-2 focus-visible:outline-emerald-600 sm:gap-4 sm:px-3 [&::-webkit-details-marker]:hidden">
               <span className="flex min-w-0 items-start gap-1.5 font-semibold text-slate-900">
                 {hasFlag && <Flag className="mt-0.5 size-4 shrink-0 text-rose-600 fill-rose-600" aria-label={t("ต้องตรวจสอบการชำระเงิน", "Payment needs review")} />}
@@ -914,7 +916,11 @@ export function PaidReviewQueue({ language, eventId, apiFetch, onOpenCustomer, f
                 </span>
               </span>
               <span className="min-w-0 space-y-1">
-                <span className="flex flex-wrap items-center gap-1"><SlipStatus review={review} language={language}/><PaymentBalanceTag surplus={review.surplus_minor} due={review.balance_due_minor} language={language} />{hasFlag&&<span className="registration-payment-flag">{scanMismatch || review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}</span>
+                <span className="flex flex-wrap items-center gap-1">
+                  <PaymentBalanceTag surplus={review.surplus_minor} due={review.balance_due_minor} language={language} />
+                  {(!hasBalanceAction || review.attempt_id) && <SlipStatus review={review} language={language} />}
+                  {hasFlag&&<span className="registration-payment-flag">{scanMismatch || review.amount_mismatch?t("ยอดไม่ตรง","Amount mismatch"):t("ต้องตรวจสอบ","Needs review")}</span>}
+                </span>
                 <BookingPaymentDeadline status={bookingStatus} dueMs={review.due_ms} language={language}
                   onExpired={() => setElapsedDeadlines(current => ({ ...current, [review.booking_id]: review.due_ms }))} />
               </span>

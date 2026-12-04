@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.58",date:"2026-12-04",title:"Prominent payment follow-up status",features:["Show pending refunds and balances due as the primary booking status"]},
   {version:"0.11.57",date:"2026-12-04",title:"Payment follow-up in booking lists",features:["Highlight pending surplus and balances due","Draft customer payment emails with verified totals"]},
   {version:"0.11.56",date:"2026-12-04",title:"Booking overpayments",features:["Record the verified bank amount when approving a single opening slip","Show any surplus for refund or settlement without changing the booking price"]},
   {version:"0.11.55",date:"2026-12-03",title:"Booker contact in slip review",features:["Copy contact details from the booking","Open email or phone links","Write and send an individual booking email in Jad108"]},

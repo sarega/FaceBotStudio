@@ -168,8 +168,9 @@ export function PaidAttendeeRoster({people,total,onRefresh,language,onCancelBook
               <td className="break-words p-2 align-top font-semibold text-slate-900">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>{person.first_name} {person.last_name}</span>
-                  <RegistrationStatusTag status={status} language={language} />
-                  {!checkerMode && person.booking_state === "confirmed" && <PaymentBalanceTag surplus={person.surplus_minor} due={person.balance_due_minor} language={language} />}
+                  {!checkerMode && person.booking_state === "confirmed" && ((person.surplus_minor ?? 0) > 0 || (person.balance_due_minor ?? 0) > 0)
+                    ? <PaymentBalanceTag surplus={person.surplus_minor} due={person.balance_due_minor} language={language} />
+                    : <RegistrationStatusTag status={status} language={language} />}
                   {!checkerMode&&person.payment_warning&&<button type="button" className="registration-payment-flag" title={t("เปิดใบจองเพื่อตรวจสอบ","Open booking for review")} onClick={()=>onManageBooking?.(person.booking_reference)}><Flag size={14} fill="currentColor"/>{person.amount_mismatch?t("ยอดสลิปไม่ตรง","Amount mismatch"):person.booking_price_flagged?t("ปักธงราคา","Price flagged"):t("ต้องตรวจสอบ","Needs review")}</button>}
                 </div>
                 {!checkerMode && firstInBooking && <BookingPaymentDeadline status={status} dueMs={dueMs} language={language}

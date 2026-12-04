@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.58 - 2026-12-04
+
+- Make pending refunds and balances due the primary status in the slip queue and paid attendee list.
+
 ## 0.11.57 - 2026-12-04
 
 - Highlight outstanding refunds and balances in slip review and the attendee roster. Prefill a payment update email with verified amounts for the booker.
