@@ -118,6 +118,7 @@ GET	/api/events/:eventId/paid-registration/transfer-date-review	requireRoles(["o
 GET	/api/events/:eventId/paid-registration/daily-transfer-report	requireRoles(["owner", "admin"]) → paidSettingsScope
 GET	/api/events/:eventId/paid-registration/review-queue	requireRoles(["owner", "admin"]) → paidSettingsScope
 GET	/api/events/:eventId/paid-registration/bookings/by-reference/:reference	requireRoles(["owner", "admin"]) → paidSettingsScope
+POST	/api/events/:eventId/paid-registration/bookings/by-reference/:reference/contact-email	requireRoles(["owner", "admin"]) → paidSettingsScope → manualOutboundActionRateLimit
 POST	/api/events/:eventId/paid-registration/bookings/:id/manage	requireRoles(["owner", "admin"]) → paidSettingsScope
 POST	/api/events/:eventId/paid-registration/bookings/:id/review	requireRoles(["owner", "admin"]) → paidSettingsScope
 POST	/api/events/:eventId/paid-registration/bookings/:id/proof-analysis	requireRoles(["owner", "admin"]) → paidSettingsScope → paidSlipAnalysisRateLimit → paidProofBody
