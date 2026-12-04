@@ -511,7 +511,7 @@ test("paid booking HTTP covers group capacity, proof review and admission", { ti
     const approvedExternalSlip = await fetch(externalPrefix + "/bookings/" + externalSlipBooking.id + "/review", {
       method: "POST", headers: { ...staffCreateHeaders, "Idempotency-Key": "external-slip-review" },
       body: JSON.stringify({ decision: "approve", attempt_id: externalReceipt.attempt_id,
-        version: externalReceipt.version, reason: "Verified transfer against bank records" }),
+        version: externalReceipt.version, reason: "Verified transfer against bank records", verified_amount_minor: 250000 }),
     });
     assert.equal(approvedExternalSlip.status, 200, await approvedExternalSlip.clone().text());
     assert.equal((await approvedExternalSlip.json()).status, "confirmed");

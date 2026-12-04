@@ -937,6 +937,7 @@ export interface PaidReviewInput {
   balanceAmountMinor?: number;
   confirmEarlyTransfer?: boolean;
   verifiedTransferDates?: Record<string,number>;
+  verifiedAmountMinor?: number;
   reason: string;
   observed?: { amountMinor: number; transferMs: number; reference: string; receiverNamespace: string };
 }
@@ -969,8 +970,11 @@ export function* reviewPaidProof(input: PaidReviewInput): PaidCommand<PaidReview
   const { eventId, bookingId, attemptId, organizationId, reviewerId, key, version, decision, reason, observed, confirmEarlyTransfer, balanceAmountMinor } = input;
   const now = Date.now();
   const dates=input.verifiedTransferDates;
+  const verifiedAmount = input.verifiedAmountMinor;
   if(dates&&(!Object.keys(dates).length||Object.keys(dates).length>100||Object.values(dates).some(ms=>!Number.isSafeInteger(ms)||ms<=0||ms>now)))throw new PaidBookingError("invalid_transfer_date");
   const proofApproval = decision === "approve" && !!attemptId && !observed;
+  if (verifiedAmount !== undefined && (!proofApproval || !Number.isSafeInteger(verifiedAmount) ||
+      verifiedAmount <= 0 || verifiedAmount > 2_147_483_647)) throw new PaidBookingError("invalid_verified_amount");
   let reference = observed?.reference.trim().normalize("NFKC").toUpperCase();
   let namespace = observed?.receiverNamespace === "EXTERNAL_MANUAL"
     ? "EXTERNAL_MANUAL" : observed?.receiverNamespace.replace(/[^0-9]/g, "");
@@ -994,6 +998,7 @@ export function* reviewPaidProof(input: PaidReviewInput): PaidCommand<PaidReview
     ...(confirmEarlyTransfer ? [true] : []),
     ...(dates ? [Object.entries(dates).sort(([a],[b])=>a.localeCompare(b))] : []),
     ...(decision === "apply_supporting" ? [balanceAmountMinor] : []),
+    ...(verifiedAmount === undefined ? [] : [verifiedAmount]),
   ])).digest("hex");
   const [replay] = yield query(
     "SELECT digest,result_json FROM paid_command_keys WHERE principal=? AND event_id=? AND operation='review' AND command_key=?",
@@ -1047,7 +1052,10 @@ export function* reviewPaidProof(input: PaidReviewInput): PaidCommand<PaidReview
       }
       if(dates&&(evidence.some(item=>!dates[String(item.id)])||Object.keys(dates).length!==evidence.length))throw new PaidBookingError("transfer_dates_required");
       if(dates&&Object.values(dates).some(ms=>ms<Number(booking.created_ms))&&!confirmEarlyTransfer)throw new PaidBookingError("early_transfer_confirmation_required");
-      approvedAmount = amountDue;
+      if (verifiedAmount !== undefined && (supplemental || evidence.length !== 1 || verifiedAmount < amountDue)) {
+        throw new PaidBookingError("invalid_verified_amount");
+      }
+      approvedAmount = verifiedAmount ?? amountDue;
     } else if (decision === "approve" && observed && (evidence.length > 1 || supplemental)) {
       throw new PaidBookingError("invalid_review");
     }
@@ -1076,7 +1084,7 @@ export function* reviewPaidProof(input: PaidReviewInput): PaidCommand<PaidReview
       if (earlyTransfer && !confirmEarlyTransfer) throw new PaidBookingError("early_transfer_confirmation_required");
       if (observed.transferMs >= Number(booking.due_ms)) throw new PaidBookingError("transfer_outside_hold");
     }
-    if (approvedAmount === amountDue) {
+    if (approvedAmount === amountDue || verifiedAmount !== undefined) {
       const settlements = proofApproval ? evidence.map(attempt => ({
         id: String(attempt.id), checksum: String(attempt.checksum),
         reference: (String(attempt.claimed_reference ?? "").trim() || `SLIP-${attempt.id}`).normalize("NFKC").toUpperCase(),
@@ -1125,7 +1133,9 @@ export function* reviewPaidProof(input: PaidReviewInput): PaidCommand<PaidReview
     }
   }
 
-  const reviewReason = proofApproval && amountDue === 0 ? supportingProofReason : earlyTransfer ? "Verified pre-booking transfer: " + reason : reason;
+  const reviewReason = verifiedAmount !== undefined && verifiedAmount > amountDue
+    ? `Verified overpayment: received ${verifiedAmount}, due ${amountDue} THB minor units · ${reason.slice(0, 850)}`
+    : proofApproval && amountDue === 0 ? supportingProofReason : earlyTransfer ? "Verified pre-booking transfer: " + reason : reason;
   yield query(
     `UPDATE paid_payment_attempts SET status=?,observed_minor=?,observed_transfer_ms=?,trusted_reference=?,
        receiver_namespace=?,reviewed_by=?,reviewed_ms=?,reason=? WHERE id=?`,

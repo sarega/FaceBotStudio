@@ -95,6 +95,7 @@ export function registerPaidBookingMutationRoutes(app: Application, {
           organizationId: req.auth!.user.organization_id, reviewerId: req.auth!.user.id,
           key, version: Number(version), decision, reason: reason.trim(),
           verifiedTransferDates:body.verified_transfer_dates as Record<string,number>|undefined,
+          verifiedAmountMinor: body.verified_amount_minor as number | undefined,
           balanceAmountMinor: decision === "apply_supporting" ? Number(balance_amount_minor) : undefined, confirmEarlyTransfer: confirm_early_transfer === true,
           observed: decision === "approve" && observed ? {
             amountMinor: Number(observed.amount_minor), transferMs: Date.parse(String(observed.paid_at)),

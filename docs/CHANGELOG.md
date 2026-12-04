@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.56 - 2026-12-04
+
+- Enter the verified bank amount when approving a single initial booking slip so any overpayment appears as surplus without changing the booking price.
+
 ## 0.11.55 - 2026-12-03
 
 - Show booker contact details near the top of slip review. Copy names, email addresses, or phone numbers, and compose an individual email from Jad108.

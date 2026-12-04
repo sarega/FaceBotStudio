@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+  {version:"0.11.56",date:"2026-12-04",title:"Booking overpayments",features:["Record the verified bank amount when approving a single opening slip","Show any surplus for refund or settlement without changing the booking price"]},
   {version:"0.11.55",date:"2026-12-03",title:"Booker contact in slip review",features:["Copy contact details from the booking","Open email or phone links","Write and send an individual booking email in Jad108"]},
   {version:"0.11.54",date:"2026-12-03",title:"Account invitations in free-event confirmations",features:["Invite free-event attendees to create an account for future registrations"]},
   {version:"0.11.53",date:"2026-12-03",title:"Free registration duplicate protection",features:["Catch one-character name differences when phone and email match"]},

@@ -419,17 +419,23 @@ function ReviewForm({ review, path, apiFetch, onUpdated, language, active }: {
     return Number.isFinite(ms) && ms <= Date.now();
   });
   const canApprove = !!review.attempt_id && review.proofs.length > 0 && !hasDuplicates && allDates && datesConfirmed && !scanning;
+  const [received, setReceived] = useState("");
+  const requiresReceived = review.booking_state === "verification_pending" && review.proofs.length === 1;
+  const receivedMinor = Math.round(Number(received) * 100);
+  const validReceived = !requiresReceived || (Number.isSafeInteger(receivedMinor) &&
+    receivedMinor >= review.total_minor && receivedMinor <= 2_147_483_647);
   const scannedTotal = scannedSlipTotal(review.proofs.map(proof => scanFor(proof)?.amountMinor));
   const reported = review.proofs.every(proof => proof.claimed_minor != null)
     ? review.proofs.reduce((total, proof) => total + (proof.claimed_minor ?? 0), 0) : null;
   const money = new Intl.NumberFormat(language === "th" ? "th-TH" : "en-GB", { style: "currency", currency: "THB" });
 
   async function submit(decision:"approve"|"reject"|"flag") {
-    if (busy || (decision === "approve" && !canApprove)) return;
+    if (busy || (decision === "approve" && (!canApprove || !validReceived))) return;
     setError(null);
     const reason = decision === "approve" ? "Verified transfer against bank records"
       : rejectReason.trim() || (decision === "reject" ? "Proof rejected by organizer" : "Proof flagged for follow-up");
-    const body = JSON.stringify({ decision, attempt_id: decision === "approve" ? review.attempt_id : selectedAttempt, version: review.version, reason,...(decision==="approve"?{verified_transfer_dates:Object.fromEntries(review.proofs.map(p=>[p.attempt_id,thaiTransferTime(transferDate(p))])),confirm_early_transfer:true}: {}) });
+    const body = JSON.stringify({ decision, attempt_id: decision === "approve" ? review.attempt_id : selectedAttempt, version: review.version, reason,...(decision==="approve"?{verified_transfer_dates:Object.fromEntries(review.proofs.map(p=>[p.attempt_id,thaiTransferTime(transferDate(p))])),confirm_early_transfer:true,
+      ...(requiresReceived ? { verified_amount_minor: receivedMinor } : {}) }: {}) });
     if(command.current?.body!==body)command.current={body,key:crypto.randomUUID()};
     setBusy(true);
     try {
@@ -498,10 +504,17 @@ function ReviewForm({ review, path, apiFetch, onUpdated, language, active }: {
         })}
         {review.proofs.some(proof => thaiTransferTime(transferDate(proof)) < review.booking_created_ms) &&
           <p className="font-semibold text-amber-700">{t("มีรายการโอนก่อนวันจอง โปรดตรวจสอบภาพและบัญชีธนาคาร","Transfer predates booking. Check slip and bank records.")}</p>}
+        {requiresReceived && <label className="block">
+          {t("ยอดเงินที่เข้าบัญชีจริง (บาท)", "Actual amount received (THB)")}
+          <input type="number" step="0.01" min={review.total_minor / 100} max="21474836.47" value={received}
+            onChange={event => { setReceived(event.target.value); setDatesConfirmed(false); }} className={inputClass} />
+          {received && receivedMinor < review.total_minor && <span className="block text-amber-700">{t("ยอดยังไม่ครบ ให้ส่งตรวจสอบเพิ่มเติม", "The payment is short. Flag for follow-up.")}</span>}
+          {validReceived && receivedMinor > review.total_minor && <span className="block font-semibold">{t("เงินส่วนเกินรอจัดการ", "Surplus awaiting settlement")} {money.format((receivedMinor - review.total_minor) / 100)}</span>}
+        </label>}
         <label className="flex gap-2"><input type="checkbox" checked={datesConfirmed} disabled={!allDates||scanning} onChange={e=>setDatesConfirmed(e.target.checked)}/>{t("ตรวจสอบยอดและวันที่โอนจริงจากภาพและบัญชีแล้ว","I verified amounts and actual transfer dates against slip and bank records")}</label>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => void submit("approve")} disabled={!canApprove || busy}
+        <button type="button" onClick={() => void submit("approve")} disabled={!canApprove || !validReceived || busy}
           className="registration-admin-control registration-admin-control-primary">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> {busy ? t("กำลังบันทึก…", "Saving…") : supporting ? t("รับเป็นหลักฐานเพิ่ม", "Accept supporting evidence") : review.proofs.length > 1 ? t("อนุมัติสลิปทั้งหมด", "Approve all slips") : t("อนุมัติ", "Approve")}
         </button>

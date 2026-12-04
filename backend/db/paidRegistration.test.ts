@@ -1101,5 +1101,31 @@ test("confirmed room downgrade preserves evidence and settles surplus independen
   assert.equal(paidInFull?.pending_proofs, 0);
   assert.equal(await db.readPaidCredential(event.id, third.id, topUpAttendee.id, customer.id), originalQr);
 
+  const overpaid = await db.createPaidBooking({
+    eventId: event.id, customerId: customer.id, pricingVersion: 4, key: "overpaid-booking", contact: { name: "Buyer" },
+    receiver: { id: "0812345678", name: "Organizer", profileVersion: 1 },
+    attendees: [{ categoryId: "adult", firstName: "Overpaid", lastName: "Guest", answers: { room_preference: "Twin" } }],
+  });
+  const overpaidSlip = await db.submitPaidProof({
+    eventId: event.id, customerId: customer.id, bookingId: overpaid.id, key: "overpaid-slip", version: 1,
+    method: "promptpay", claimedMinor: 430000, claimedTransferMs: Date.now(), reference: "OVERPAID-TRANSFER",
+    mime: "image/png", content: Buffer.from("overpaid slip"),
+  });
+  const verifyOverpayment = { ...verify, bookingId: overpaid.id, attemptId: overpaidSlip.attempt_id, version: overpaidSlip.version, key: "overpaid-verify" };
+  await assert.rejects(db.reviewPaidProof({ ...verifyOverpayment, verifiedAmountMinor: 330000 }), /invalid_verified_amount/);
+  const verifiedOverpayment = await db.reviewPaidProof({ ...verifyOverpayment, verifiedAmountMinor: 430000 });
+  assert.equal(verifiedOverpayment.status, "confirmed");
+  assert.deepEqual(await db.reviewPaidProof({ ...verifyOverpayment, verifiedAmountMinor: 430000 }), verifiedOverpayment);
+  const overpaidAdmin = await db.readPaidAdminBooking(event.id, organizationId, overpaid.reference);
+  assert.equal(Number(overpaidAdmin?.total_minor), 340000);
+  assert.equal(Number(overpaidAdmin?.verified_cash_minor), 430000);
+  assert.equal(overpaidAdmin?.surplus_minor, 90000);
+  const refund = await db.managePaidBooking({
+    ...base, bookingId: overpaid.id, version: verifiedOverpayment.version, key: "overpaid-refund", action: "settle_surplus",
+    settlementKind: "refund", settlementMinor: 90000, refundReference: "OVERPAID-REFUND",
+  });
+  assert.equal(refund.status, "confirmed");
+  assert.equal((await db.readPaidAdminBooking(event.id, organizationId, overpaid.reference))?.surplus_minor, 0);
+
  }finally{await db.close();}
 });
