@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.59 - 2026-12-14
+
+- Reconcile the local checkout with the published Jad108 release history. Application behavior is unchanged in this release.
+
 ## 0.11.58 - 2026-12-04
 
 - Make pending refunds and balances due the primary status in the slip queue and paid attendee list.
