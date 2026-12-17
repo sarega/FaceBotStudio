@@ -169,7 +169,8 @@ export function resolveEventMenuTurn(
     if (alternatives.length > 1) return { kind: "alternatives", eventIds: alternatives.map(event => event.id), previousEventId: selected.id } as const;
     if (!menu) return { kind: "menu", request: "" } as const;
   }
-  const asks = number === undefined && asksAboutEvent(text);
+  if (!selected && number === undefined && /คืออะไร|คืออะไรบ้าง|^what is /iu.test(text)) return { kind: "general" } as const;
+  const asks = number === undefined && (asksAboutEvent(text) || feeQuestion.test(text));
   const matches = number === undefined ? namedEventMatches(text, candidates)
     : candidates.filter(event => event.id === menu?.eventIds[number - 1]);
   if (matches.length === 1) {
@@ -193,6 +194,10 @@ export function resolveEventMenuTurn(
   if (selected && !(matches.length === 0 && needsEvent && number === undefined && /(?:งานไหน|งานอะไร|มีงาน|which event|what events?)/i.test(text))) {
     return { kind: "continue", eventId: selected.id } as const;
   }
+  // Only actions need an event before we can help. Questions can span events.
+  const question = feeQuestion.test(text) || /[?？]|ไหม|มั้ย|อย่างไร|ยังไง|คืออะไร|ที่ไหน|เมื่อไร|เมื่อไหร่|วันไหน|กี่โมง|งานไหน|งานอะไร|มีงาน|รายละเอียด|\b(?:how|what|where|when|which|why|is|are|does|do|can)\b/iu.test(text);
+  const action = /ลงทะเบียน|สมัคร|จอง|ซื้อบัตร|ชำระ|ยกเลิก|ตรวจสอบตั๋ว|\b(?:register|book|cancel|buy|payment)\b/iu.test(text);
+  if (number === undefined && (question || (asks && !action))) return { kind: "general" } as const;
   if (!needsEvent) return { kind: "general" } as const;
   const request = asks ? text.slice(0, 8000) : menu?.request ?? "";
   return menu ? { kind: "clarify", request } as const : { kind: "menu", request } as const;
@@ -248,4 +253,24 @@ export function buildGeneralMessengerReply(customerMessage: string) {
 
 export function buildEventSelectedMessage(eventName: string, customerMessage = "") {
   return SELECTION_COPY[detectSelectionLanguage(customerMessage)][2].replaceAll("{event}", eventName);
+}
+
+export const feeQuestion = /ค่า(?:เข้า|สมัคร|ใช้จ่าย|เรียน|คอร์ส|ลงทะเบียน|ธรรมเนียม)|ราคา|เสียเงิน|ฟรี|ต้องจ่าย|กี่บาท|\b(?:costs?|fees?|prices?|free|how much|pay)\b/iu;
+
+export function optionalEventList(events: EventSelectionCandidate[], text: string) {
+  const thai = ["th", "mixed"].includes(detectSelectionLanguage(text));
+  return [thai ? "ช่วงนี้มีกิจกรรมที่น่าสนใจค่ะ" : "Here’s what’s coming up:",
+    ...events.map((event, index) => `${index + 1}. ${event.messengerLabel || event.name}`),
+    thai ? "ถามต่อได้เลยนะคะ หรือบอกชื่องานที่สนใจได้ค่ะ" : "Feel free to ask more or mention an event by name.",
+  ].join("\n");
+}
+
+export function sharedFeeAnswer(text: string, facts: { description: string; paid: boolean }[]) {
+  if (!feeQuestion.test(text) || !facts.length || /และ|แล้ว|ที่ไหน|กี่โมง|คืออะไร|วันไหน|ลงทะเบียนยังไง|\b(?:and|where|when|what time)\b/iu.test(text)) return;
+  const free = facts.every(({ description, paid }) => !paid &&
+    /ไม่มีค่าใช้จ่าย|ไม่เสียค่าใช้จ่าย|(?:เรียน|เข้าร่วม|เข้าชม|เข้าอบรม|ฝึกสมาธิ)\s*ฟรี|\bfree (?:admission|entry|of charge)|\bno (?:admission )?fee/iu.test(description)
+    && !/\d[\d,.]*\s*(?:บาท|฿|THB)|มีค่าธรรมเนียม|ยกเว้น|เฉพาะ|ไม่ฟรี|ไม่สามารถ|only|except|not free/iu.test(description));
+  if (!free) return;
+  return ["th", "mixed"].includes(detectSelectionLanguage(text))
+    ? "กิจกรรมที่เปิดอยู่ตอนนี้เข้าร่วมได้โดยไม่มีค่าใช้จ่ายค่ะ" : "All current activities are free to attend.";
 }

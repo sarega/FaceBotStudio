@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  optionalEventList, sharedFeeAnswer,
   buildEventSelectedMessage,
   buildEventQuickReplies,
   buildEventSelectionPrompt,
@@ -169,4 +170,28 @@ test("short Messenger labels appear in buttons and the numbered menu without cha
   assert.equal(matchEventSelection("ปราณบุรี", labeled)?.id, "beach");
   assert.equal(matchEventSelection("งานสมาธิชื่อยาวที่ปราณบุรี", labeled)?.id, "beach");
   assert.equal(matchEventSelection("ปราณบุรี", [...labeled, { id: "another", name: "Another", messengerLabel: "ปราณบุรี" }]), undefined);
+});
+
+test("page questions stay conversational before and after the optional list", () => {
+  const active = [...events, { id: "third", name: "สหจะโยคะ กรุงเทพ" }];
+  const pending = { event_id: active[0].id, menu_json: JSON.stringify({
+    eventIds: active.map(event => event.id), request: "", expiresAt: Date.now() + 60_000,
+  }) };
+  for (const question of ["มีค่าใช้จ่ายไหม", "สหจะโยคะคืออะไร", "ฟรีมั้ยคะ", "เด็กเข้าร่วมได้ไหม", "จัดที่ไหน", "How much does it cost?"]) {
+    assert.equal(resolveEventMenuTurn(question, active).kind, "general", question);
+    assert.equal(resolveEventMenuTurn(question, active, pending).kind, "general", question);
+  }
+  assert.deepEqual(resolveEventMenuTurn("2", active, pending), { kind: "chosen", event: active[1], request: "" });
+  assert.match(optionalEventList(active, "ฟรีไหม"), /2\. English Summit/);
+  assert.doesNotMatch(optionalEventList(active, "ฟรีไหม"), /กรุณาเลือก|ตอบเป็นหมายเลข/);
+});
+
+test("only give a shared free answer when every activity explicitly supports it", () => {
+  const free = { description: "เข้าร่วมฟรี", paid: false };
+  const question = "มีค่าใช้จ่ายไหม";
+  assert.match(sharedFeeAnswer(question, [free, free])!, /ไม่มีค่าใช้จ่าย/);
+  for (const other of [{ ...free, paid: true }, { description: "ค่าอาหาร 500 บาท", paid: false }, { description: "", paid: false }]) {
+    assert.equal(sharedFeeAnswer(question, [free, other]), undefined);
+  }
+  assert.equal(sharedFeeAnswer("ฟรีไหมและจัดที่ไหน", [free, free]), undefined);
 });
