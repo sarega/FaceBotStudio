@@ -2714,7 +2714,7 @@ export default function App() {
   const selectedSetupTab = setupTabs.find((tab) => tab.id === activeTab) || setupTabs[0] || null;
   const agentWorkspaceTabs = canRunAgent ? [
     { id: "console" as const, icon: MonitorCog, label: translate(language, "nav.agentChat", "Agent Chat"), description: translate(language, "nav.agentChatDescription", "Operational command chat") },
-    { id: "setup" as const, icon: SettingsIcon, label: translate(language, "nav.runtimeSetup", "Runtime Setup"), description: translate(language, "nav.runtimeSetupDescription", "Runtime policy and external channel setup") },
+    { id: "setup" as const, icon: SettingsIcon, label: translate(language, "nav.runtimeSetup", "Runtime Setup") + " · SMS " + workspaceCopy(settings.public_bot_sms_consent_enabled === "1" ? "On" : "Off"), description: translate(language, "nav.runtimeSetupDescription", "Runtime policy and external channel setup") },
   ] : [];
   const operationsTabs = [
     ...(canViewRegistrations ? [{ id: "registrations" as const, icon: Users, label: translate(language, "nav.registrations", "Registrations") }] : []),

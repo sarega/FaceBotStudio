@@ -219,6 +219,8 @@ import {
   type EventQuickReply,
   type PendingEventMenu,
 } from "./backend/eventSelection";
+import { enquiryOnly, enquiryReply } from "./backend/enquiryOnly";
+import { filterSmsOffer, smsConsentQuestion } from "./backend/publicSms";
 import { readFacebookRegistrationSubmission } from "./backend/facebookRegistration";
 import { buildEventLocationSummary, formatEventLocationCompact, resolveEventMapUrl } from "./src/lib/eventLocation";
 import { createPrivateMediaToken, verifyPrivateMediaToken, type PrivateMediaScope } from "./backend/privateMediaAccess";
@@ -555,7 +557,7 @@ Current Event Details:
 - Recurring Schedule: ${hasSessionCalendar ? "See authoritative session calendar below" : settings.event_recurring_schedule || "-"}
 - Description: ${settings.event_description || ""}
 - Travel: ${settings.event_travel || ""}
-${settings.event_type === "campaign" ? "- Registration: enquiries only; no booking tools" : `- Registration Limit: ${settings.reg_limit || ""}
+${enquiryOnly(settings) ? "- Registration: enquiries only; no booking tools" : `- Registration Limit: ${settings.reg_limit || ""}
 - Duplicate Name Guard Right Now: ${isTruthySetting(settings.reg_unique_name ?? "1") ? "enabled" : "disabled"}
 - Active Registrations Right Now: ${capacitySnapshot?.activeCount ?? 0}
 - Cancelled Registrations Right Now: ${capacitySnapshot?.cancelledCount ?? 0}
@@ -576,9 +578,8 @@ function getSystemInstruction(
   eventId?: string | null,
   conversationText: readonly string[] = [],
 ) {
-  const campaignOnly = settings.event_type === "campaign";
+  const campaignOnly = enquiryOnly(settings);
   const globalPrompt = String(settings.global_system_prompt || "").trim();
-  const smsConsentEnabled = String(settings.public_bot_sms_consent_enabled || "0") === "1";
   const { safeContext: eventContext, gates: promoGates } = parsePromoGates(settings.context);
   const currentEventId = normalizeOptionalText(eventId);
   const currentEventName = normalizeOptionalText(settings.event_name);
@@ -590,7 +591,7 @@ function getSystemInstruction(
   ].filter((value): value is string => typeof value === "string" && Boolean(value)));
   return [
     globalPrompt,
-    campaignOnly ? "Preserve the persona, tone and general response guidance from the Global System Prompt. For factual information about activities, use ONLY the current campaign context, documents and conversation; ignore other event details even if mentioned in the global prompt. Do not offer registration, ticketing or payments through this chat. If information is absent, say so. These scope restrictions override conflicting instructions." : "",
+    campaignOnly ? "Preserve the persona, tone and general response guidance from the Global System Prompt. For factual information about activities, use ONLY the current campaign context, documents and conversation; ignore other event details even if mentioned in the global prompt. Never request personal details, confirm a booking or issue any code, ticket or QR. If walk-in attendance is specified, explain that no registration is needed. Otherwise explain that this chat handles enquiries only. If information is absent, say so. These scope restrictions override conflicting instructions." : "",
     "Customer-facing language policy (applies to every event and overrides conflicting language instructions in Event Context, knowledge, or earlier replies): Reply in the language of the customer's latest meaningful message. If the customer explicitly requests a response language, use that language. Switch immediately when the customer switches languages, including between Thai, English, and other languages. For brief ambiguous messages (numbers, names, emoji, or yes/no without a clear language), preserve the established language from the customer's recent messages, not the assistant's messages. If no customer language can be determined, default to Thai. Do not infer the response language from the event description, retrieved documents, or system prompt language. Preserve official event names, personal names, and required proper nouns in their original form. Do not add an unsolicited Thai translation to non-Thai replies.",
     currentEventId || currentEventName
       ? `Current Event Boundary:\n- Event ID: ${currentEventId || "-"}\n- Event Name: ${currentEventName || "-"}\nYou are answering ONLY for this event. Continue the customer's request for the selected event. Never create your own menu for choosing between events, even if Event Context suggests one. If the user asks about another event, say this reply is scoped to the current event.`
@@ -612,8 +613,8 @@ function getSystemInstruction(
     "Read the recent conversation history before replying and continue naturally from the current chat.",
     "The current Event Context and Protected Promotion Rules override conflicting or outdated conditions in recent conversation history.",
     "Treat prior assistant messages only as conversational context, never as verified registration facts.",
-    ...(!campaignOnly ? ["Never invent an attendee name, Registration ID, registration status, phone number, email, count, or database match.",
-    "A registration exists only when confirmed by a successful tool or database result. If no record is found, say so and ask for a Registration ID or user-provided identifying details.",
+    "Never invent an attendee name, Registration ID, registration status, phone number, email, count, or database match.",
+    ...(!campaignOnly ? ["A registration exists only when confirmed by a successful tool or database result. If no record is found, say so and ask for a Registration ID or user-provided identifying details.",
     "If a prior assistant message claimed registration data without a tool result, ignore that claim."] : []),
     "Only greet on the first assistant reply of a conversation or after a long idle gap. Do not greet on every reply.",
     "If the user sent several back-to-back messages before your turn, answer them in one natural reply without restarting from the beginning.",
@@ -631,9 +632,6 @@ function getSystemInstruction(
     "When someone asks to register and supplies a first name, last name and phone, call registerUser immediately. Email is optional. Ask only for required information that is missing or unclear. Do not repeat contact details or ask for confirmation before registering.",
     "If the customer confirms registration details requested earlier, complete registration using those details. The event for this conversation is already selected by the system. Do not ask the customer to pick that event again.",
     "After registerUser succeeds, the system sends the attendee's QR/PNG ticket separately in the same chat when the channel supports images. Never say that this system does not send a barcode, QR code, or ticket image. If the attendee cannot see the image, tell them to wait briefly or ask the admin for the Registration ID as a fallback; do not deny that a ticket image is sent.",
-    smsConsentEnabled
-      ? "After a successful registration, ask whether the attendee explicitly agrees to receive SMS reminders for this event at their registered phone number. Never treat an unclear answer as consent. When they clearly answer yes or no, use setSmsConsent."
-      : "SMS reminders are unavailable for this event. Do not ask for SMS notification consent or promise SMS reminders.",
     "Politely ask for any missing information one by one.",
     "If registration fails (e.g. limit reached or period closed), explain why to the user.",
     "If the first and last name already match a registration, explain that the name is already registered. Do not ask the customer to change their name or disclose an unverified Registration ID.",
@@ -12667,12 +12665,15 @@ async function requestOpenRouterChat(
   messageParts?: ChatPart[],
   channel?: string,
 ): Promise<NormalizedChatResponse> {
+  const recent = history.slice(-3).map(turn => turn.parts.map(part => part.text || "").join(" "));
+  const direct = enquiryReply(settings, eventStatus, message, recent);
+  if (direct) return { candidates: [{ content: { parts: [{ text: direct }] } }] };
   if (!process.env.OPENROUTER_API_KEY) {
     throw new Error("OPENROUTER_API_KEY is not configured in .env");
   }
 
   const model = chatbotModel(settings, DEFAULT_OPENROUTER_MODEL);
-  const capacitySnapshot = eventId && settings.event_type !== "campaign" ? await getEventCapacitySnapshot(eventId, settings) : null;
+  const capacitySnapshot = eventId && !enquiryOnly(settings) ? await getEventCapacitySnapshot(eventId, settings) : null;
 
   const currentUserParts = Array.isArray(messageParts) && messageParts.length > 0
     ? messageParts.filter(Boolean)
@@ -12723,7 +12724,7 @@ async function requestOpenRouterChat(
           content: currentUserContent,
         },
       ],
-      ...(settings.event_type === "campaign" ? {} : { tools: [
+      ...(enquiryOnly(settings) ? {} : { tools: [
         ...(parsePromoGates(settings.context).gates.length > 0 ? [{
           type: "function",
           function: {
@@ -12851,6 +12852,8 @@ async function requestOpenRouterChat(
         .filter((call: any) => typeof call.name === "string" && call.name.length > 0)
     : [];
 
+  const correction = enquiryReply(settings, eventStatus, message, recent, assistantText, functionCalls.length > 0);
+  if (correction) return { candidates: [{ content: { parts: [{ text: correction }] } }] };
   const parts: ChatPart[] = [];
   if (assistantText) {
     parts.push({ text: assistantText });
@@ -12928,7 +12931,7 @@ async function buildToolResponseMessages(
   const issuedPromoCodes: string[] = [];
 
   for (const call of calls) {
-    if (settings.event_type === "campaign") continue;
+    if (enquiryOnly(settings)) continue;
     let content: Record<string, unknown>;
 
     if (call.name === "releasePromoCode") {
@@ -13026,7 +13029,7 @@ async function generateBotReplyForSender(
   )).slice(-MODEL_HISTORY_MESSAGE_LIMIT);
 
   if (channel === "facebook" && routeId && event?.effective_status === "active"
-    && settings.event_type !== "campaign" && !incomingParts.some((part) => part.image)) {
+    && !enquiryOnly(settings) && !incomingParts.some((part) => part.image)) {
     const contact = readFacebookRegistrationSubmission(incomingText, history);
     if (contact && !(await appDb.readPaidMode(eventId))) {
       const existing = (await appDb.listRegistrationsBySenderIds([senderId], eventId)).find((row) =>
@@ -13048,9 +13051,7 @@ async function generateBotReplyForSender(
         channel_platform: "facebook", channel_external_id: routeId,
       }, { source: "attendee_bot_tool" });
       if (result.statusCode === 200 && typeof result.content.id === "string") {
-        const consent = String(settings.public_bot_sms_consent_enabled || "0") === "1"
-          ? thai ? "\nยินยอมรับข้อความ SMS เกี่ยวกับอีเวนต์นี้ไหมคะ?" : "\nDo you agree to receive SMS updates about this event?"
-          : "";
+        const consent = smsConsentQuestion(settings.public_bot_sms_consent_enabled === "1", thai);
         return {
           text: (thai ? `ลงทะเบียนสำเร็จค่ะ เลขลงทะเบียน ${result.content.id}`
             : `You're registered. Registration ID: ${result.content.id}.`) + consent,
@@ -13098,7 +13099,7 @@ async function generateBotReplyForSender(
   let ticketRegistrationIds: string[] = [];
   let issuedPromoCodes: string[] = [];
 
-  if (settings.event_type !== "campaign" && firstResponse.functionCalls && firstResponse.functionCalls.length > 0) {
+  if (!enquiryOnly(settings) && firstResponse.functionCalls && firstResponse.functionCalls.length > 0) {
     const toolResult = await buildToolResponseMessages(
       senderId,
       eventId,
@@ -13144,9 +13145,17 @@ async function generateBotReplyForSender(
 
   return {
     text: sanitizeProtectedPromoCodes(
-      getTextFromNormalizedResponse(finalResponse),
+      filterSmsOffer(
+        getTextFromNormalizedResponse(finalResponse),
+        settings.public_bot_sms_consent_enabled === "1" && !ticketRegistrationIds.length,
+        incomingText,
+        ticketRegistrationIds,
+      ),
       parsePromoGates(settings.context).gates,
       issuedPromoCodes,
+    ) + smsConsentQuestion(
+      settings.public_bot_sms_consent_enabled === "1" && ticketRegistrationIds.length > 0,
+      /[ก-๙]/u.test(incomingText + getTextFromNormalizedResponse(finalResponse)),
     ),
     ticketRegistrationIds,
   };
@@ -13995,7 +14004,7 @@ async function handleIncomingFacebookText(
 
   const eventId = selection.eventId;
   const routedText = selection.routedText ?? trimmed;
-  const paidCommand = (await getSettingsMap(eventId)).event_type === "campaign" ? null : parsePaidMessengerCommand(routedText);
+  const paidCommand = enquiryOnly(await getSettingsMap(eventId)) ? null : parsePaidMessengerCommand(routedText);
   if (paidCommand && (!("natural" in paidCommand) || await appDb.readPaidMode(eventId))) {
     if (!pageId || !routing.channel?.is_active || !String(process.env.FACEBOOK_APP_SECRET || "").trim()) return;
     const { thai } = paidCommand;
@@ -23102,6 +23111,13 @@ async function startServer() {
           },
           eventId,
         );
+      }
+      for (const candidate of response.candidates || []) {
+        for (const part of candidate.content.parts || []) {
+          if (typeof part.text === "string") {
+            part.text = filterSmsOffer(part.text, settings.public_bot_sms_consent_enabled === "1", message, []);
+          }
+        }
       }
       sanitizePromoTextParts(response, parsePromoGates(settings.context).gates, issuedPromoCodes);
       res.json(response);

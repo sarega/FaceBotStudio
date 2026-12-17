@@ -85,6 +85,32 @@ export function AgentSetupScreen({
         </ActionButton>
       </div>
 
+      <section className="space-y-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
+        <div>
+          <h4 className="text-sm font-semibold text-slate-800">{ui("Public Bot Settings · Current Event")}</h4>
+          <p className="text-xs text-slate-500">{ui("Controls the attendee chatbot, separate from the Admin Agent settings below.")}</p>
+        </div>
+        <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={settings.public_bot_sms_consent_enabled === "1"}
+            onChange={(event) => onSettingsChange({ ...settings, public_bot_sms_consent_enabled: event.target.checked ? "1" : "0" })}
+            disabled={!canEditSettings}
+            className="mt-0.5 h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-400 p-1 before:block before:h-4 before:w-4 before:rounded-full before:bg-white checked:bg-violet-600 checked:before:translate-x-5 disabled:opacity-50"
+          />
+          <span>
+            <span className="block font-semibold text-slate-800">{ui("Ask for SMS reminder consent after registration")} · {ui(settings.public_bot_sms_consent_enabled === "1" ? "On" : "Off")}</span>
+            <span className="mt-1 block text-xs text-slate-500">
+              {ui("OFF by default. When off, the public bot neither asks about SMS nor offers its consent tool. This option does not activate SMS delivery.")}
+            </span>
+          </span>
+        </label>
+        <p className="text-xs text-slate-500">
+          {ui("The editable public chatbot Organization System Prompt is in Settings → AI Settings. Existing prompt text is preserved.")}
+        </p>
+      </section>
+
       <div className={`workspace-section workspace-section-violet rounded-2xl border border-slate-200 bg-white shadow-sm ${agentRuntimeCollapsed ? "p-3" : "space-y-4 p-4"}`}>
         <div className={`flex justify-between gap-3 ${agentRuntimeCollapsed ? "items-center" : "items-start"}`}>
           <button
@@ -123,30 +149,6 @@ export function AgentSetupScreen({
               </select>
             </label>
 
-            <section className="space-y-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
-              <div>
-                <h4 className="text-sm font-semibold text-slate-800">{ui("Public Bot Settings · Current Event")}</h4>
-                <p className="text-xs text-slate-500">{ui("Controls the attendee chatbot, separate from the Admin Agent settings below.")}</p>
-              </div>
-              <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={settings.public_bot_sms_consent_enabled === "1"}
-                  onChange={(event) => onSettingsChange({ ...settings, public_bot_sms_consent_enabled: event.target.checked ? "1" : "0" })}
-                  disabled={!canEditSettings}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
-                />
-                <span>
-                  <span className="block font-semibold text-slate-800">{ui("Ask for SMS reminder consent after registration")}</span>
-                  <span className="mt-1 block text-xs text-slate-500">
-                    {ui("OFF by default. When off, the public bot neither asks about SMS nor offers its consent tool. This option does not activate SMS delivery.")}
-                  </span>
-                </span>
-              </label>
-              <p className="text-xs text-slate-500">
-                {ui("The editable public chatbot Organization System Prompt is in Settings → AI Settings. Existing prompt text is preserved.")}
-              </p>
-            </section>
             <div className="workspace-control-band rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
               <label className="flex items-start gap-3 text-sm">
                 <input
