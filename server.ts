@@ -224,6 +224,7 @@ import {
 } from "./backend/eventSelection";
 import { enquiryOnly, enquiryReply } from "./backend/enquiryOnly";
 import { filterSmsOffer, smsConsentQuestion } from "./backend/publicSms";
+import { directMeditationSession, meditationCandidate, meditationMessengerReply } from "./backend/meditationMessenger";
 import { readFacebookRegistrationSubmission } from "./backend/facebookRegistration";
 import { buildEventLocationSummary, formatEventLocationCompact, resolveEventMapUrl } from "./src/lib/eventLocation";
 import { createPrivateMediaToken, verifyPrivateMediaToken, type PrivateMediaScope } from "./backend/privateMediaAccess";
@@ -5624,6 +5625,16 @@ async function resolveFacebookEventForSender(
   const stored = await appDb.getChannelSenderEventSelection(channel.id, senderId);
   const turn = resolveEventMenuTurn(text, candidates, stored);
   if (turn.kind === "ignore") return {};
+  const routedId = turn.kind === "chosen" ? turn.event.id : turn.kind === "continue" ? turn.eventId : undefined;
+  const meditation = meditationCandidate(candidates, text, routedId);
+  if (meditation) {
+    const settings = await getSettingsMap(meditation.id);
+    const reply = meditationMessengerReply(settings.context || "", text, routing.pageId === "819243458101980", turn.kind === "chosen");
+    if (reply) {
+      await appDb.setChannelSenderEventSelection(channel.id, senderId, meditation.id);
+      return { eventId: meditation.id, responseText: reply, selectionCompleted: true };
+    }
+  }
   if (turn.kind === "general") {
     const pending = readPendingEventMenu(stored?.menu_json ?? null);
     const sameMenu = pending && pending.eventIds.length === candidates.length &&
@@ -13047,8 +13058,13 @@ async function generateBotReplyForSender(
   routeId?: string | null,
   channel?: string,
 ): Promise<BotReplyResult> {
-  const settings = await getSettingsMap(eventId);
+  const savedSettings = await getSettingsMap(eventId);
   const event = await appDb.getEventById(eventId);
+  // Remaining Messenger follow-ups must not trigger contact auto-registration
+  // or booking tools. Apply enquiry-only mode to this turn without changing the event.
+  const settings: Record<string, string> = channel === "facebook" &&
+    directMeditationSession(event?.name || "", savedSettings.context || "")
+    ? { ...savedSettings, event_type: "campaign" } : savedSettings;
   const history = (historyOverride || await getMessageHistoryForSender(
     senderId,
     MODEL_HISTORY_MESSAGE_LIMIT,
